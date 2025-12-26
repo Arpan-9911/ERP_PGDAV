@@ -1,0 +1,196 @@
+<?php
+session_start();
+if(!isset($_SESSION['staff'])){
+  header("Location: ../index.php");
+  exit();
+}
+
+ini_set('display_errors', 1);
+ini_set('display_startup_errors', 1);
+error_reporting(E_ALL);
+
+include_once '../includes/db.php';
+$teacherId = $_SESSION['staff'];
+$subject = $_GET['subject'] ?? '';
+$semester = $_GET['semester'] ?? '';
+$course = $_GET['course'] ?? '';
+$sectionsGET = $_GET['section'] ?? '';
+$sections = !empty($sectionsGET) ? json_decode($sectionsGET, true) : [];
+
+$courseFilter = !empty($course) ? " AND course = ?" : "";
+$semesterFilter = !empty($semester) ? " AND semester = ?" : "";
+$sectionFilter = "";
+$sectionParams = [];
+if(!empty($sections)){
+  $placeholders = implode(',', array_fill(0, count($sections), '?'));
+  $sectionFilter = " AND section IN ($placeholders)";
+  $sectionParams = $sections;
+}
+
+// Fetch All students
+$students = [];
+$subjectCondition = implode(' OR ', array_map(fn($i) => "subject$i = ?", range(1,10)));
+$params = array_fill(0, 10, $subject);
+$types = str_repeat('s', 10);
+if(!empty($semester)){
+  $params[] = $semester;
+  $types .= "s";
+}
+if(!empty($course)){
+  $params[] = $course;
+  $types .= "s";
+}
+if(!empty($sections)){
+  foreach ($sections as $sec) {
+    $params[] = $sec;
+    $types .= "s";
+  }
+}
+$sql = "SELECT * FROM enrollment WHERE ($subjectCondition) $semesterFilter $courseFilter $sectionFilter AND status = 'Current' ORDER BY semester, course, LENGTH(rollNo), rollNo";
+$stmt = $conn->prepare($sql);
+$stmt->bind_param($types, ...$params);
+$stmt->execute();
+$result = $stmt->get_result();
+$stmt->close();
+if($result && $result->num_rows > 0){
+  $students = $result->fetch_all(MYSQLI_ASSOC);
+}
+
+// Fetch All ia records
+$practicalMap = [];
+$maxMarks = [];
+$params = [$teacherId, $subject];
+$types = "is";
+if (!empty($semester)) {
+  $params[] = $semester;
+  $types .= "s";
+}
+if (!empty($course)) {
+  $params[] = $course;
+  $types .= "s";
+}
+if (!empty($sectionParams)) {
+  foreach ($sectionParams as $sec) {
+    $params[] = $sec;
+    $types .= "s";
+  }
+}
+$sql = "SELECT * FROM practical
+        WHERE teacherId = ?
+          AND subject = ?
+          AND status = 'Current'
+          $semesterFilter $courseFilter $sectionFilter";
+
+$stmt = $conn->prepare($sql);
+$stmt->bind_param($types, ...$params);
+$stmt->execute();
+$result = $stmt->get_result();
+$stmt->close();
+while ($row = $result->fetch_assoc()) {
+  if (empty($maxMarks)) {
+    $maxMarks['practical_max'] = $row['practical_max'];
+  }
+  $practicalMap[$row['rollNo']][$row['semester']] = $row['practical'];
+}
+?>
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
+  <title>PGDAV ERP | VIEW PRACTICAL</title>
+  <link rel="shortcut icon" href="../assets/logoNew.jpg" />
+  <link rel="stylesheet" href="../css/styles.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.7/dist/css/bootstrap.min.css">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" />
+  <style>
+    td,th{
+      padding: 2px !important;
+      text-wrap: nowrap;
+      vertical-align: middle;
+    }
+    th a{
+      font-size: 10px !important;
+      padding: 1px 4px !important;
+    }
+    .sticky-roll {
+      position: sticky;
+      left: -0.5px;
+      z-index: 3;
+    }
+  </style>
+</head>
+<body>
+  <section class="d-lg-flex full-page-wrapper bg-light">
+    <div class="w-auto">
+      <?php include_once '../includes/facultySidebar.php' ?>
+    </div>
+    <div class="flex-grow-1 p-md-4 p-2 overflow-x-hidden">
+      <ol class="breadcrumb m-0">
+        <li class="breadcrumb-item"><a href="dashboard.php">DASHBOARD</a></li>
+        <li class="breadcrumb-item active" aria-current="page">VIEW PRACTICAL</li>
+      </ol>
+      <div class="container-fluid p-0">
+        <div class="row px-2">
+          <div class="col-12 p-2">
+            <div>
+              <div class="fw-bold text-center">
+                <?php
+                    echo $subject;
+                    if (!empty($course))   echo ' - ' . $course;
+                    if (!empty($sections))  echo ' - SEC ' . implode(',', $sections);
+                    if (!empty($semester)) echo ' - SEM ' . $semester;
+                  ?>
+              </div>
+
+              <?php if(!empty($practicalMap)){ ?>
+              <div class="text-center d-flex gap-2 justify-content-center align-items-center mt-2">
+                <div class="pe-2 border-end border-dark">
+                  <a href="editPractical.php?<?= http_build_query($_GET); ?>" class="btn btn-warning py-0">Edit</a>
+                  <a href="deletePractical.php?<?= http_build_query($_GET); ?>" class="btn btn-danger py-0">Delete</a>
+                </div>
+                <a href="exportPractical.php?<?= http_build_query($_GET); ?>" class="btn btn-dark py-0">EXPORT</a>
+              </div>
+              <?php } ?>
+
+            </div>
+            <div class="table-responsive mt-2">
+              <table class="table table-bordered table-striped m-0">
+                <thead>
+                  <tr>
+                    <th>S.No.</th>
+                    <th>Name</th>
+                    <th class="sticky-roll">Roll No.</th>
+                    <th>University Roll No.</th>
+                    <th>Semester</th>
+                    <th>Course</th>
+                    <th>Section</th>
+                    <th>Practical (<?= $maxMarks['practical_max'] ?? '-'; ?>)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <?php $i = 1; foreach ($students as $student) { ?>
+                    <tr>
+                      <td><?= $i++; ?></td>
+                      <td><?= strtoupper($student['name']); ?></td>
+                      <td class="sticky-roll"><?= strtoupper($student['rollNo']); ?></td>
+                      <td><?= $student['universityRoll']; ?></td>
+                      <td><?= $student['semester']; ?></td>
+                      <td><?= strtoupper($student['course']); ?></td>
+                      <td><?= $student['section']; ?></td>
+                      <td><?= $practicalMap[$student['rollNo']][$student['semester']] ?? '-' ?></td>
+                    </tr>
+                  <?php } ?>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.7/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="../js/sidebar.js"></script>
+</body>
+</html>

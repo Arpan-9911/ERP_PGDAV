@@ -1,0 +1,259 @@
+<?php
+session_start();
+if(!isset($_SESSION['staff'])){
+  header("Location: ../index.php");
+  exit();
+}
+
+ini_set('display_errors', 1);
+ini_set('display_startup_errors', 1);
+error_reporting(E_ALL);
+
+include_once '../includes/db.php';
+include_once '../includes/checkStatus.php';
+$teacherId = $_SESSION['staff'];
+$subject = $_GET['subject'] ?? '';
+$semester = $_GET['semester'] ?? '';
+$course = $_GET['course'] ?? '';
+$sectionsGET = $_GET['section'] ?? '';
+$sections = !empty($sectionsGET) ? json_decode($sectionsGET, true) : [];
+
+$courseFilter = !empty($course) ? " AND course = ?" : "";
+$semesterFilter = !empty($semester) ? " AND semester = ?" : "";
+$sectionFilter = "";
+$sectionParams = [];
+if(!empty($sections)){
+  $placeholders = implode(',', array_fill(0, count($sections), '?'));
+  $sectionFilter = " AND section IN ($placeholders)";
+  $sectionParams = $sections;
+}
+
+// Fetch All students
+$students = [];
+$subjectCondition = implode(' OR ', array_map(fn($i) => "subject$i = ?", range(1,10)));
+$params = array_fill(0, 10, $subject);
+$types = str_repeat('s', 10);
+if(!empty($semester)){
+  $params[] = $semester;
+  $types .= "s";
+}
+if(!empty($course)){
+  $params[] = $course;
+  $types .= "s";
+}
+if(!empty($sections)){
+  foreach ($sections as $sec) {
+    $params[] = $sec;
+    $types .= "s";
+  }
+}
+$sql = "SELECT * FROM enrollment WHERE ($subjectCondition) $semesterFilter $courseFilter $sectionFilter AND status = 'Current' ORDER BY semester, course, LENGTH(rollNo), rollNo";
+$stmt = $conn->prepare($sql);
+$stmt->bind_param($types, ...$params);
+$stmt->execute();
+$result = $stmt->get_result();
+$stmt->close();
+if($result && $result->num_rows > 0){
+  $students = $result->fetch_all(MYSQLI_ASSOC);
+}
+
+// Handle form submission
+if(isset($_POST['submitBenefit']) && $_SERVER['REQUEST_METHOD'] == 'POST'){
+  $benefitData = $_POST['benefit'] ?? [];
+  $studentIds = $_POST['studentIds'] ?? [];
+
+  // Check if month is already marked
+  $sql = "SELECT * FROM society_benefit WHERE teacherId = ? AND subject = ? AND status = 'Current' $semesterFilter $courseFilter $sectionFilter";
+  $types = "is";
+  $params = [$teacherId, $subject];
+  if(!empty($semester)){
+    $params[] = $semester;
+    $types .= "s";
+  }
+  if(!empty($course)){
+    $params[] = $course;
+    $types .= "s";
+  }
+  if(!empty($sections)){
+    foreach ($sections as $sec) {
+      $params[] = $sec;
+      $types .= "s";
+    }
+  }
+  $stmt = $conn->prepare($sql);
+  $stmt->bind_param($types, ...$params);
+  $stmt->execute();
+  $result = $stmt->get_result();
+  $stmt->close();
+  if($result && $result->num_rows > 0){
+    $_SESSION['error'] = "Benefits has already been marked.";
+    header("Location: dashboard.php");
+    exit();
+  }
+
+  $studentsById = [];
+  foreach ($students as $s) {
+    $studentsById[$s['id']] = $s;
+  }
+
+  // Get acadYear
+  $sql = "SELECT academicYear FROM semesters WHERE status = 'CURRENT' LIMIT 1";
+  $stmt = $conn->prepare($sql);
+  $stmt->execute();
+  $result = $stmt->get_result();
+  $academicYear = $result->fetch_assoc()['academicYear'] ?? '';
+  $stmt->close();
+
+  // Insert attendance records
+  $insertSql = "INSERT INTO society_benefit (teacherId, nodalId, subject, course, semester, section, studentName, rollNo, universityRoll, benefit, academicYear) VALUES (?, ?, ?, ? , ?, ?, ?, ?, ?, ?, ?)";
+  $insertStmt = $conn->prepare($insertSql);
+
+  $conn->begin_transaction();
+  try {
+    foreach ($studentIds as $studentId) {
+      if(!isset($studentsById[$studentId])) continue;
+      $student = $studentsById[$studentId];
+      $benefit = isset($benefitData[$studentId]) ? $benefitData[$studentId] : 0;
+
+      $insertStmt->bind_param(
+        "iisssssssds",
+        $teacherId,
+        $student['nodalId'],
+        $subject,
+        $student['course'],
+        $student['semester'],
+        $student['section'],
+        $student['name'],
+        $student['rollNo'],
+        $student['universityRoll'],
+        $benefit,
+        $academicYear,
+      );
+      $insertStmt->execute();
+    }
+    $conn->commit();
+    $insertStmt->close();
+    $_SESSION['success'] = "Benefit marked successfully for " . count($studentIds) . " students.";
+  } catch (Exception $e) {
+    $conn->rollback();
+    $insertStmt->close();
+    $_SESSION['error'] = "Error marking benefits: " . $e->getMessage();
+  }
+  header("Location: dashboard.php");
+  exit();
+}
+?>
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
+  <title>PGDAV ERP | MARK BENEFITS</title>
+  <link rel="shortcut icon" href="../assets/logoNew.jpg" />
+  <link rel="stylesheet" href="../css/styles.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.7/dist/css/bootstrap.min.css">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" />
+  <style>
+    td,th{
+      padding: 2px !important;
+      text-wrap: nowrap;
+    }
+    td input[type="number"] {
+      width: 60px;
+      height: 20px;
+      border: 1px solid blue;
+      border-radius: 2px;
+      padding-right: 0;
+      padding-left: 2px;
+    }
+  </style>
+</head>
+<body>
+  <section class="d-lg-flex full-page-wrapper bg-light">
+    <div class="w-auto">
+      <?php include_once '../includes/facultySidebar.php' ?>
+    </div>
+    <div class="flex-grow-1 p-md-4 p-2 overflow-x-hidden">
+      <ol class="breadcrumb m-0">
+        <li class="breadcrumb-item"><a href="dashboard.php">DASHBOARD</a></li>
+        <li class="breadcrumb-item active" aria-current="page">MARK BENEFITS</li>
+      </ol>
+      <div class="container-fluid p-0">
+        <div class="row px-2">
+          <div class="col-12 p-2">
+            <div class="fw-bold text-center">
+              <?php
+                  echo $subject;
+                  if (!empty($course))   echo ' - ' . $course;
+                  if (!empty($sections))  echo ' - SEC ' . implode(',', $sections);
+                  if (!empty($semester)) echo ' - SEM ' . $semester;
+                ?>
+            </div>
+            <form method="post" class="mt-2">
+              <div class="table-responsive mb-2">
+                <table class="table table-bordered table-striped m-0">
+                  <thead>
+                    <tr>
+                      <th>S.No.</th>
+                      <th>Name</th>
+                      <th>Roll No.</th>
+                      <th>Benefit(%)</th>
+                      <th>Semester</th>
+                      <th>Course</th>
+                      <th>Section</th>
+                      <th>University Roll No.</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <?php $i = 1; foreach ($students as $student) { ?>
+                      <tr>
+                        <td><?= $i++; ?></td>
+                        <td><?= strtoupper($student['name']); ?></td>
+                        <td><?= strtoupper($student['rollNo']); ?></td>
+                        <td class="text-center">
+                          <input type="hidden" name="studentIds[]" value="<?= $student['id']; ?>">
+                          <input type="number" step="any" name="benefit[<?= $student['id']; ?>]" class="form-control benefits">
+                        </td>
+                        <td><?= $student['semester']; ?></td>
+                        <td><?= strtoupper($student['course']); ?></td>
+                        <td><?= $student['section']; ?></td>
+                        <td><?= $student['universityRoll']; ?></td>
+                      </tr>
+                    <?php } ?>
+                  </tbody>
+                </table>
+              </div>
+              <button name="submitBenefit" type="submit" class="btn btn-primary">Mark Benefits</button>
+            </form>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.7/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="../js/sidebar.js"></script>
+  <script>
+  const benefitInputs = document.querySelectorAll('input[name^="benefit"]');
+  function validateBenefit(inputElement) {
+    const currentVal = parseFloat(inputElement.value) || 0;
+
+    if (currentVal > 30) {
+      inputElement.classList.add('is-invalid-mark');
+      inputElement.setCustomValidity('Benefits (' + currentVal + ') cannot be more than 30%');
+      inputElement.reportValidity();
+    } else if (currentVal < 0) {
+      inputElement.classList.add('is-invalid-mark');
+      inputElement.setCustomValidity('Benefits (' + currentVal + ') cannot be less than 0');
+      inputElement.reportValidity();
+    } else {
+      inputElement.classList.remove('is-invalid-mark');
+      inputElement.setCustomValidity('');
+    }
+  }
+  benefitInputs.forEach(input => {
+    input.addEventListener('input', () => validateBenefit(input));
+  });
+</script>
+</body>
+</html>

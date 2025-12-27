@@ -10,7 +10,7 @@ ini_set('display_startup_errors', 1);
 error_reporting(E_ALL);
 
 include_once '../includes/db.php';
-include_once '../includes/checkStatus.php';
+include_once '../includes/checkEditingStatus.php';
 $teacherId = $_SESSION['staff'];
 
 $date = $_GET['date'] ?? '';

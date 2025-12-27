@@ -123,6 +123,42 @@ if(isset($_GET['action']) && $_GET['action'] == 'activate' && isset($_GET['id'])
     exit();
   }
 }
+
+// Handle Close Editing
+if(isset($_GET['action']) && $_GET['action'] == 'closedEditing' && isset($_GET['id']) && $_SERVER['REQUEST_METHOD'] == 'GET'){
+  $id = $_GET['id'];
+  $sql = "UPDATE semesters SET editing = 'Closed' WHERE id = ?";
+  $stmt = $conn->prepare($sql);
+  $stmt->bind_param('i', $id);
+  $res = $stmt->execute();
+  if($res){
+    $_SESSION['success'] = 'Editing Closed Successfully';
+    header("Location: semesters.php");
+    exit();
+  } else {
+    $_SESSION['error'] = 'Editing Not Closed. Please Try Again';
+    header("Location: semesters.php");
+    exit();
+  }
+}
+
+// Handle Activate Editing
+if(isset($_GET['action']) && $_GET['action'] == 'activateEditing' && isset($_GET['id']) && $_SERVER['REQUEST_METHOD'] == 'GET'){
+  $id = $_GET['id'];
+  $sql = "UPDATE semesters SET editing = 'Active' WHERE id = ?";
+  $stmt = $conn->prepare($sql);
+  $stmt->bind_param('i', $id);
+  $res = $stmt->execute();
+  if($res){
+    $_SESSION['success'] = 'Editing Activated Successfully';
+    header("Location: semesters.php");
+    exit();
+  } else {
+    $_SESSION['error'] = 'Editing Not Activated. Please Try Again';
+    header("Location: semesters.php");
+    exit();
+  }
+}
 ?>
 
 <!DOCTYPE html>
@@ -195,6 +231,7 @@ if(isset($_GET['action']) && $_GET['action'] == 'activate' && isset($_GET['id'])
                     <th>Academic Year</th>
                     <th>Semester Type</th>
                     <th>Entries</th>
+                    <th>Editing</th>
                     <th>Status</th>
                     <th>Action</th>
                   </tr>
@@ -213,12 +250,17 @@ if(isset($_GET['action']) && $_GET['action'] == 'activate' && isset($_GET['id'])
                       <td><?= $row['academicYear']; ?></td>
                       <td><?= $row['semesterType']; ?></td>
                       <td><?= $row['entries']; ?></td>
+                      <td><?= $row['editing']; ?></td>
                       <td><?= $row['status']; ?></td>
                       <td>
                         <div>
                           <?= $row['entries'] == 'Active' ?
                             '<a href="?action=closed&id=' . $row['id'] . '" class="btn btn-sm py-0 btn-warning">Close Entries</a>' :
                             '<a href="?action=activate&id=' . $row['id'] . '" class="btn btn-sm py-0 btn-success">Activate Entries</a>'
+                          ?>
+                          <?= $row['editing'] == 'Active' ?
+                            '<a href="?action=closedEditing&id=' . $row['id'] . '" class="btn btn-sm py-0 btn-warning">Close Editing</a>' :
+                            '<a href="?action=activateEditing&id=' . $row['id'] . '" class="btn btn-sm py-0 btn-success">Activate Editing</a>'
                           ?>
                           <a href="?action=delete&id=<?= $row['id']; ?>" class="btn btn-sm py-0 btn-danger">Delete</a>
                         </div>

@@ -77,7 +77,15 @@ $year = $row['academicYear'];
               <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
             </div>
           </div>
-          <?php } unset($_SESSION['error']); ?>
+          <?php } unset($_SESSION['error']);
+            if(isset($_SESSION['success'])){ ?>
+          <div class="col-12 p-2">
+            <div class="alert alert-success alert-dismissible fade show col-12 mb-0" role="alert">
+              <strong>Success!</strong> <?= $_SESSION['success']; ?>
+              <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+            </div>
+          </div>
+          <?php } unset($_SESSION['success']); ?>
           
         </div>
       </div>

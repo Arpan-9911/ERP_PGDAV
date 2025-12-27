@@ -10,7 +10,7 @@ ini_set('display_startup_errors', 1);
 error_reporting(E_ALL);
 
 include_once '../includes/db.php';
-include_once '../includes/checkStatus.php';
+include_once '../includes/checkEditingStatus.php';
 $teacherId = $_SESSION['staff'];
 $subject = $_GET['subject'] ?? '';
 $semester = $_GET['semester'] ?? '';
@@ -161,10 +161,12 @@ if(isset($_POST['submitCA']) && $_SERVER['REQUEST_METHOD'] == 'POST'){
     }
     $conn->commit();
     $insertStmt->close();
+    $updateStmt->close();
     $_SESSION['success'] = "CA updated successfully for " . count($studentIds) . " students.";
   } catch (Exception $e) {
     $conn->rollback();
     $insertStmt->close();
+    $updateStmt->close();
     $_SESSION['error'] = "Error updating CA: " . $e->getMessage();
   }
   header("Location: dashboard.php");

@@ -10,7 +10,7 @@ ini_set('display_startup_errors', 1);
 error_reporting(E_ALL);
 
 include_once '../includes/db.php';
-include_once '../includes/checkStatus.php';
+include_once '../includes/checkEditingStatus.php';
 $teacherId = $_SESSION['staff'];
 
 $month = $_GET['month'] ?? '';
@@ -176,10 +176,12 @@ if(isset($_POST['submitAttendance']) && $_SERVER['REQUEST_METHOD'] == 'POST'){
     }
     $conn->commit();
     $insertStmt->close();
+    $updateStmt->close();
     $_SESSION['success'] = "Attendance updated successfully for " . count($studentIds) . " students.";
   } catch (Exception $e) {
     $conn->rollback();
     $insertStmt->close();
+    $updateStmt->close();
     $_SESSION['error'] = "Error marking attendance: " . $e->getMessage();
   }
   header("Location: dashboard.php");

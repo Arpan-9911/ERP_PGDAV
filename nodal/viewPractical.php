@@ -136,7 +136,7 @@ while ($row = $result->fetch_assoc()) {
 <body>
   <section class="d-lg-flex full-page-wrapper bg-light">
     <div class="w-auto">
-      <?php include_once '../includes/facultySidebar.php' ?>
+      <?php include_once '../includes/nodalSidebar.php' ?>
     </div>
     <div class="flex-grow-1 p-md-4 p-2 overflow-x-hidden">
       <ol class="breadcrumb m-0">
@@ -159,6 +159,7 @@ while ($row = $result->fetch_assoc()) {
 
               <?php if(!empty($practicalMap)){ ?>
               <div class="text-center mt-2">
+                <a href="editPractical.php?<?= http_build_query($_GET); ?>" class="btn btn-warning py-0">EDIT</a>
                 <a href="exportPractical.php?<?= http_build_query($_GET); ?>" class="btn btn-dark py-0">EXPORT</a>
               </div>
               <?php } ?>

@@ -250,7 +250,7 @@ $stmt->close();
                     <option value="" selected>Select Course</option>
                     <?php
                       foreach($courses as $course){
-                        if(trim($editSubject['course']) != '' && $editSubject['course'] == $course){
+                        if(isset($editSubject) && trim($editSubject['course']) != '' && $editSubject['course'] == $course){
                           $selected = 'selected';
                         } else {
                           $selected = '';

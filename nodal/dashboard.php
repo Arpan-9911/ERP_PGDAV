@@ -27,6 +27,11 @@ $result = $conn->query($sql);
 $row = $result->fetch_assoc();
 $semester = $row['semesterType'];
 $year = $row['academicYear'];
+
+$pasword = '24BCH1470';
+$hashed = password_hash($pasword, PASSWORD_DEFAULT);
+echo $hashed;
+// SELECT * FROM `students` WHERE rollNo = '1450' OR email = 'anshukumaribcha23@gmail.com'
 ?>
 
 <!DOCTYPE html>

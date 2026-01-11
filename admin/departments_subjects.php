@@ -110,7 +110,7 @@ if (isset($_GET['action']) && $_GET['action'] == 'deleteSubject' && isset($_GET[
   
 // Fetch All subjects
 $subjects = [];
-$sql = "SELECT * FROM subjects ORDER BY type, subjectCode";
+$sql = "SELECT * FROM subjects";
 $result = $conn->query($sql);
 if ($result && $result->num_rows > 0) {
   while ($row = $result->fetch_assoc()) {

@@ -1,6 +1,6 @@
 <?php
 session_start();
-if(!isset($_SESSION['nodal'])){
+if(!isset($_SESSION['staff'])){
   header("Location: ../index.php");
   exit();
 }
@@ -10,20 +10,13 @@ ini_set('display_startup_errors', 1);
 error_reporting(E_ALL);
 
 include_once '../includes/db.php';
-$nodalId = $_SESSION['nodal'];
-$teacherId = $_GET['faculty'] ?? '';
+$teacherId = $_SESSION['staff'];
 $subject = $_GET['subject'] ?? '';
 $classType = $_GET['classType'] ?? 'Theory';
 $semester = $_GET['semester'] ?? '';
 $course = $_GET['course'] ?? '';
 $sectionsGET = $_GET['section'] ?? '';
 $sections = !empty($sectionsGET) ? json_decode($sectionsGET, true) : [];
-
-if(empty($teacherId) || empty($subject)){
-  $_SESSION['error'] = 'Please select a faculty and subject';
-  header("Location: dashboard.php");
-  exit();
-}
 
 $queryTheory = $_GET;
 $queryTheory['classType'] = 'Theory';
@@ -63,9 +56,7 @@ if(!empty($sections)){
     $types .= "s";
   }
 }
-$params[] = $nodalId;
-$types .= "i";
-$sql = "SELECT * FROM enrollment WHERE ($subjectCondition) $semesterFilter $courseFilter $sectionFilter AND status = 'Current' AND nodalId = ? ORDER BY semester, course, LENGTH(rollNo), rollNo";
+$sql = "SELECT * FROM enrollment WHERE ($subjectCondition) $semesterFilter $courseFilter $sectionFilter AND status = 'Current' ORDER BY semester, course, LENGTH(rollNo), rollNo";
 $stmt = $conn->prepare($sql);
 $stmt->bind_param($types, ...$params);
 $stmt->execute();
@@ -94,16 +85,13 @@ if (!empty($sectionParams)) {
     $types .= "s";
   }
 }
-$params[] = $nodalId;
-$types .= "i";
 $sql = "SELECT rollNo, semester, month, totalClasses, present
         FROM monthly_attendance
         WHERE teacherId = ?
           AND classType = ?
           AND subject = ?
           AND status = 'Current'
-          $semesterFilter $courseFilter $sectionFilter
-          AND nodalId = ?";
+          $semesterFilter $courseFilter $sectionFilter";
 
 $stmt = $conn->prepare($sql);
 $stmt->bind_param($types, ...$params);
@@ -124,7 +112,7 @@ while ($row = $result->fetch_assoc()) {
 $benefitMap = [];
 $sql = "SELECT rollNo, semester, benefit FROM society_benefit
         WHERE teacherId = ? AND subject = ? AND status = 'Current'
-        $semesterFilter $courseFilter $sectionFilter AND nodalId = ?";
+        $semesterFilter $courseFilter $sectionFilter";
 $params = [$teacherId, $subject];
 $types = "is";
 if(!empty($semester)){
@@ -141,8 +129,6 @@ if(!empty($sections)){
     $types .= "s";
   }
 }
-$params[] = $nodalId;
-$types .= "i";
 $stmt = $conn->prepare($sql);
 $stmt->bind_param($types, ...$params);
 $stmt->execute();
@@ -183,12 +169,11 @@ while ($row = $result->fetch_assoc()) {
 <body>
   <section class="d-lg-flex full-page-wrapper bg-light">
     <div class="w-auto">
-      <?php include_once '../includes/nodalSidebar.php' ?>
+      <?php include_once '../includes/facultySidebar.php' ?>
     </div>
     <div class="flex-grow-1 p-md-4 p-2 overflow-x-hidden">
       <ol class="breadcrumb m-0">
         <li class="breadcrumb-item"><a href="dashboard.php">DASHBOARD</a></li>
-        <li class="breadcrumb-item"><a href="reportsFaculty.php?faculty=<?= $teacherId; ?>">REPORTS</a></li>
         <li class="breadcrumb-item active" aria-current="page">VIEW ATTENDANCE</li>
       </ol>
       <div class="container-fluid p-0">
@@ -222,12 +207,31 @@ while ($row = $result->fetch_assoc()) {
                     <th>Semester</th>
                     <th>Course</th>
                     <th>Section</th>
+                    <th>Mobile</th>
                     <?php foreach ($months as $m) { ?>
-                      <th><?= date("M Y", strtotime($m));; ?></th>
+                      <th>
+                        <div class="d-flex flex-column">
+                          <span><?= date("M Y", strtotime($m)); ?></span>
+                          <div>
+                            <a href="editAttendanceMonthly.php?month=<?= $m ?>&<?= http_build_query($queryEdit); ?>" class="btn btn-warning">EDIT</a>
+                            <a href="deleteAttendanceMonthly.php?month=<?= $m ?>&<?= http_build_query($queryDelete); ?>" class="btn btn-danger">DELETE</a>
+                          </div>
+                        </div>
+                      </th>
                     <?php } ?>
                     <th>Total</th>
                     <th>Percentage</th>
-                    <th>Benefit</th>
+                    <th>
+                      <div class="d-flex flex-column">
+                        <span>Benefit</span>
+                        <?php if(!empty($benefitMap) && !empty($attendanceMap)) { ?>
+                        <div>
+                          <a href="editSocietyBenefit.php?<?= http_build_query($queryBenefit); ?>" class="btn btn-warning">EDIT</a>
+                          <a href="deleteSocietyBenefit.php?<?= http_build_query($queryBenefit); ?>" class="btn btn-danger">DELETE</a>
+                        </div>
+                        <?php } ?>
+                      </div>
+                    </th>
                     <th>Final Percentage</th>
                   </tr>
                 </thead>
@@ -241,6 +245,7 @@ while ($row = $result->fetch_assoc()) {
                       <td><?= $student['semester']; ?></td>
                       <td><?= strtoupper($student['course']); ?></td>
                       <td><?= $student['section']; ?></td>
+                      <td><?= $student['mobile']; ?></td>
                       <?php
                         $totalClasses = $totalPresent = 0;
                         foreach ($months as $m) {

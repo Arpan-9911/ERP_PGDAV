@@ -10,6 +10,11 @@ ini_set('display_startup_errors', 1);
 
 include_once '../includes/db.php';
 $nodalId = $_SESSION['nodal'];
+$subjectFilter = $_GET['subjectFilter'] ?? '';
+$courseFilter  = $_GET['courseFilter'] ?? '';
+$studentSearch = $_GET['student'] ?? '';
+$page   = isset($_GET['page']) && is_numeric($_GET['page']) ? (int)$_GET['page'] : 1;
+$page   = max(1, $page);
 
 // Handle file upload
 require '../vendor/autoload.php';
@@ -43,8 +48,8 @@ if(isset($_POST['upload']) && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $lineNumber = $i + 1;
     if (
       empty($line[0]) || empty($line[1]) ||
-      empty($line[2]) || empty($line[3]) ||
-      empty($line[4]) || !is_numeric($line[3])
+      empty($line[3]) || !is_numeric($line[3]) ||
+      empty($line[4]) || empty($line[16])
     ) {
       $errors[] = "Row $lineNumber: Missing required fields.";
       continue;
@@ -56,6 +61,7 @@ if(isset($_POST['upload']) && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $semester       = $line[3];
     $course         = strtoupper($line[4]);
     $section        = $line[5] ?? '';
+    $mobile         = $line[16] ?? '';
 
     $uniqueKey = strtolower($rollNo) . '-' . strtolower($semester);
     if (isset($uniqueStudent[$uniqueKey])) {
@@ -86,7 +92,7 @@ if(isset($_POST['upload']) && $_SERVER['REQUEST_METHOD'] === 'POST') {
 
     $toInsert[] = [
       $name, $rollNo, $universityRoll, $semester, $course, $section,
-      ...$filtered
+      ...$filtered, $mobile
     ];
   }
 
@@ -97,8 +103,8 @@ if(isset($_POST['upload']) && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $stmt = $conn->prepare(
     "INSERT INTO enrollment 
     (nodalId, name, rollNo, universityRoll, semester, course, section,
-      subject1, subject2, subject3, subject4, subject5, subject6, subject7, subject8, subject9, subject10, academicYear) 
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+      subject1, subject2, subject3, subject4, subject5, subject6, subject7, subject8, subject9, subject10, mobile, academicYear) 
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
     );
     $conn->begin_transaction();
     try {
@@ -108,14 +114,14 @@ if(isset($_POST['upload']) && $_SERVER['REQUEST_METHOD'] === 'POST') {
         );
         if ($check->num_rows) continue;
         $stmt->bind_param(
-          "isssisssssssssssss",
+          "isssissssssssssssss",
           $nodalId,
           $s[0], $s[1],
           $s[2], $s[3],
           $s[4], $s[5],
           $s[6], $s[7], $s[8], $s[9], $s[10],
           $s[11], $s[12], $s[13], $s[14], $s[15],
-          $academicYear
+          $s[16], $academicYear
         );
         if (!$stmt->execute()) {
           throw new Exception($stmt->error);
@@ -144,7 +150,7 @@ if (isset($_GET['action']) && $_GET['action'] === 'delete' && isset($_GET['id'])
   $id = intval($_GET['id']);
   $conn->query("DELETE FROM enrollment WHERE id='$id' AND nodalId='$nodalId'");
   $_SESSION['success'] = "Enrollment deleted successfully.";
-  header("Location: enrollment.php");
+  header("Location: enrollment.php?subjectFilter=$subjectFilter&courseFilter=$courseFilter&student=$studentSearch&page=$page");
   exit();
 }
 
@@ -156,13 +162,13 @@ if(isset($_GET['action']) && $_GET['action'] === 'edit' && isset($_GET['id'])) {
     $student = $res->fetch_assoc();
   } else {
     $_SESSION['error'] = "Enrollment not found.";
-    header("Location: enrollment.php");
+    header("Location: enrollment.php?subjectFilter=$subjectFilter&courseFilter=$courseFilter&student=$studentSearch&page=$page");
     exit();
   }
 }
 
 // handle edit enrollment - Update data
-if(isset($_POST['update']) && $_SERVER['REQUEST_METHOD'] === 'POST') {
+if (isset($_POST['update']) && $_SERVER['REQUEST_METHOD'] === 'POST') {
   $id = intval($_POST['id']);
   $name = strtoupper($_POST['name']);
   $rollNo = strtoupper($_POST['rollNo']);
@@ -170,57 +176,131 @@ if(isset($_POST['update']) && $_SERVER['REQUEST_METHOD'] === 'POST') {
   $semester = $_POST['semester'];
   $course = strtoupper($_POST['course']);
   $section = $_POST['section'];
+  $mobile = $_POST['mobile'];
+
+  $subjects = [];
   for ($i = 1; $i <= 10; $i++) {
-    ${'subject' . $i} = strtoupper($_POST['subject' . $i]);
-    if (${'subject' . $i} !== '' && !in_array(${'subject' . $i}, $validSubjects)) {
-      $_SESSION['error'] = "Invalid Subject: ".${'subject' . $i};
-      header("Location: enrollment.php?action=edit&id=$id");
+    $subjects[$i] = strtoupper($_POST['subject' . $i]);
+    if ($subjects[$i] !== '' && !in_array($subjects[$i], $validSubjects)) {
+      $_SESSION['error'] = "Invalid Subject: " . $subjects[$i];
+      header("Location: enrollment.php?action=edit&id=$id&subjectFilter=$subjectFilter&courseFilter=$courseFilter&student=$studentSearch&page=$page");
       exit();
     }
   }
 
-  $conn->query("UPDATE enrollment SET 
-    name='$name',
-    rollNo='$rollNo',
-    universityRoll='$universityRoll',
-    semester='$semester',
-    course='$course',
-    section='$section',
-    subject1='$subject1',
-    subject2='$subject2',
-    subject3='$subject3',
-    subject4='$subject4',
-    subject5='$subject5',
-    subject6='$subject6',
-    subject7='$subject7',
-    subject8='$subject8',
-    subject9='$subject9',
-    subject10='$subject10'
-    WHERE id='$id' AND nodalId='$nodalId'
-  ");
-  $_SESSION['success'] = "Enrollment updated successfully.";
-  header("Location: enrollment.php");
+  $sql = "UPDATE enrollment SET 
+            name = ?,
+            rollNo = ?,
+            universityRoll = ?,
+            semester = ?,
+            course = ?,
+            section = ?,
+            subject1 = ?,
+            subject2 = ?,
+            subject3 = ?,
+            subject4 = ?,
+            subject5 = ?,
+            subject6 = ?,
+            subject7 = ?,
+            subject8 = ?,
+            subject9 = ?,
+            subject10 = ?,
+            mobile = ?
+        WHERE id = ? AND nodalId = ?";
+
+  $stmt = $conn->prepare($sql);
+  if (!$stmt) {
+    die("Prepare failed: " . $conn->error);
+  }
+  $stmt->bind_param(
+    "sssssssssssssssssii",
+    $name,
+    $rollNo,
+    $universityRoll,
+    $semester,
+    $course,
+    $section,
+    $subjects[1],
+    $subjects[2],
+    $subjects[3],
+    $subjects[4],
+    $subjects[5],
+    $subjects[6],
+    $subjects[7],
+    $subjects[8],
+    $subjects[9],
+    $subjects[10],
+    $mobile,
+    $id,
+    $nodalId
+  );
+  if ($stmt->execute()) {
+    $_SESSION['success'] = "Enrollment updated successfully.";
+  } else {
+    $_SESSION['error'] = "Update failed: " . $stmt->error;
+  }
+  $stmt->close();
+  header("Location: enrollment.php?subjectFilter=$subjectFilter&courseFilter=$courseFilter&student=$studentSearch&page=$page");
   exit();
 }
 
 // Fetch subjects and courses for filters
 $subjects = [];
-$courses = [];
-$enrollments = [];
-
-$sql = "SELECT * FROM enrollment WHERE status = 'Current' AND nodalId = '$nodalId'";
-$result = $conn->query($sql);
-while($row = $result->fetch_assoc()) {
-  $enrollments[] = $row;
-  for ($i = 1; $i <=10; $i++) {
-    $subjectField = 'subject' . $i;
-    if ($row[$subjectField] !== '' && !in_array($row[$subjectField], $subjects)) {
-      $subjects[] = $row[$subjectField];
+$courses  = [];
+$sql = "SELECT * FROM enrollment WHERE status='Current' AND nodalId='$nodalId'";
+$res = $conn->query($sql);
+while ($row = $res->fetch_assoc()) {
+  for ($i = 1; $i <= 10; $i++) {
+    $sf = 'subject'.$i;
+    if (!empty($row[$sf]) && !in_array($row[$sf], $subjects)) {
+      $subjects[] = $row[$sf];
     }
   }
   if ($row['course'] !== '' && !in_array($row['course'], $courses)) {
     $courses[] = $row['course'];
   }
+}
+sort($subjects);
+sort($courses);
+
+/* ===========================
+   FILTER + SEARCH + PAGINATION
+=========================== */
+$limit  = 50;
+$offset = ($page - 1) * $limit;
+$where = "status='Current' AND nodalId='$nodalId'";
+if ($courseFilter !== '') {
+  $where .= " AND course='$courseFilter'";
+}
+if ($subjectFilter !== '') {
+  $where .= " AND (
+    subject1='$subjectFilter' OR subject2='$subjectFilter' OR subject3='$subjectFilter' OR
+    subject4='$subjectFilter' OR subject5='$subjectFilter' OR subject6='$subjectFilter' OR
+    subject7='$subjectFilter' OR subject8='$subjectFilter' OR subject9='$subjectFilter' OR
+    subject10='$subjectFilter'
+  )";
+}
+if ($studentSearch !== '') {
+  $where .= " AND (
+    name LIKE '%$studentSearch%' OR
+    rollNo LIKE '%$studentSearch%' OR
+    universityRoll LIKE '%$studentSearch%'
+  )";
+}
+/* ===== Total Records ===== */
+$totalRes = $conn->query("SELECT COUNT(*) AS total FROM enrollment WHERE $where");
+$totalRow = $totalRes->fetch_assoc();
+$totalRecords = $totalRow['total'];
+$totalPages = ceil($totalRecords / $limit);
+/* ===== Fetch Page Data ===== */
+$enrollments = [];
+$sql = "SELECT * FROM enrollment
+        WHERE $where
+        ORDER BY CAST(universityRoll AS UNSIGNED)
+        LIMIT $limit OFFSET $offset";
+$result = $conn->query($sql);
+while ($row = $result->fetch_assoc()) {
+  $enrollments[] = $row;
 }
 ?>
 
@@ -304,6 +384,10 @@ while($row = $result->fetch_assoc()) {
                   <input type="text" class="form-control" id="section" name="section" value="<?= $student['section']; ?>">
                 </div>
                 <div class="col-md-4 mb-2">
+                  <label for="mobile" class="form-label mb-0">Mobile</label>
+                  <input type="text" class="form-control" id="mobile" name="mobile" required value="<?= $student['mobile']; ?>">
+                </div>
+                <div class="col-md-4 mb-2">
                   <label for="subject1" class="form-label mb-0">Subject 1</label>
                   <input type="text" class="form-control" id="subject1" name="subject1" value="<?= $student['subject1']; ?>">
                 </div>
@@ -343,8 +427,8 @@ while($row = $result->fetch_assoc()) {
                   <label for="subject10" class="form-label mb-0">Subject 10</label>
                   <input type="text" class="form-control" id="subject10" name="subject10" value="<?= $student['subject10']; ?>">
                 </div>
-                <div class="col-md-8 d-flex justify-content-end align-items-center gap-2">
-                  <a href="enrollment.php" type="button" class="btn btn-danger">Cancel</a>
+                <div class="col-md-4 d-flex justify-content-end align-items-center gap-2">
+                  <a href="enrollment.php?subjectFilter=<?= $subjectFilter ?>&courseFilter=<?= $courseFilter ?>&student=<?= $studentSearch ?>&page=<?= $page ?>" type="button" class="btn btn-danger">Cancel</a>
                   <button type="submit" name="update" class="btn btn-primary">Update</button>
                 </div>
               </form>
@@ -365,12 +449,18 @@ while($row = $result->fetch_assoc()) {
           </div>
           <div class="col-12 p-2 border-top">
             <div>
-              <div class="row g-3 align-items-end">
+              <form class="row g-3 align-items-end" method="get">
+                <?php
+                if(isset($_GET['action'], $_GET['id']) && $_GET['action'] === 'edit') {
+                  echo '<input type="hidden" name="action" value="edit">';
+                  echo '<input type="hidden" name="id" value="'.htmlspecialchars($_GET['id']).'">';
+                }
+                ?>
                 <div class="col-md-3">
                   <select name="subjectFilter" id="subjectFilter" class="form-select filter-select">
                     <option value="" selected>-- Select a Subject --</option>
                     <?php foreach ($subjects as $subject) : ?>
-                      <option value="<?= htmlspecialchars($subject); ?>" <?php if (isset($_GET['subject']) && $_GET['subject'] == $subject) echo 'selected'; ?>><?= htmlspecialchars($subject); ?></option>
+                      <option value="<?= htmlspecialchars($subject); ?>" <?php if (isset($_GET['subjectFilter']) && $_GET['subjectFilter'] == $subject) echo 'selected'; ?>><?= htmlspecialchars($subject); ?></option>
                     <?php endforeach; ?>
                   </select>
                 </div>
@@ -378,7 +468,7 @@ while($row = $result->fetch_assoc()) {
                   <select name="courseFilter" id="courseFilter" class="form-select filter-select">
                     <option value="" selected>-- Select a Course --</option>
                     <?php foreach ($courses as $course) : ?>
-                      <option value="<?= htmlspecialchars($course); ?>" <?php if (isset($_GET['course']) && $_GET['course'] == $course) echo 'selected'; ?>><?= htmlspecialchars($course); ?></option>
+                      <option value="<?= htmlspecialchars($course); ?>" <?php if (isset($_GET['courseFilter']) && $_GET['courseFilter'] == $course) echo 'selected'; ?>><?= htmlspecialchars($course); ?></option>
                     <?php endforeach; ?>
                   </select>
                 </div>
@@ -386,12 +476,13 @@ while($row = $result->fetch_assoc()) {
                   <input type="search" id="student" name="student" class="form-control filter-input" placeholder="Name or Roll No or University RolL No" value="<?= isset($_GET['student']) ? $_GET['student'] : '' ?>">
                 </div>
                 <div class="col-md-3 d-flex gap-2 justify-content-between">
-                  <a href="currentEnrollment.php" id="resetBtn" class="btn btn-primary flex-grow-1">Reset</a>
+                  <button type="submit" class="btn btn-primary flex-grow-1">Filter</button>
+                  <a href="enrollment.php<?= isset($_GET['action'], $_GET['id']) && $_GET['action'] === 'edit' ? '?action=edit&id=' . $_GET['id'] : '' ?>" id="resetBtn" class="btn btn-secondary flex-grow-1">Reset</a>
                 </div>
-              </div>
+              </form>
             </div>
             <div class="table-responsive border overflow-y-auto mt-3" style="max-height: 400px">
-              <table class="table table-striped table-hover m-0">
+              <table id="superAdminStudentTable" class="table table-striped table-hover m-0">
                 <thead>
                   <tr>
                     <th>#</th>
@@ -401,6 +492,7 @@ while($row = $result->fetch_assoc()) {
                     <th>Semester</th>
                     <th>Course</th>
                     <th>Section</th>
+                    <th>Mobile</th>
                     <th>Subject 1</th>
                     <th>Subject 2</th>
                     <th>Subject 3</th>
@@ -420,13 +512,14 @@ while($row = $result->fetch_assoc()) {
                   foreach ($enrollments as $row) {
                   ?>
                     <tr>
-                      <td><?= $i++; ?></td>
+                      <td><?= $offset + $i++; ?></td>
                       <td><?= $row['name']; ?></td>
                       <td><?= $row['rollNo']; ?></td>
                       <td><?= $row['universityRoll']; ?></td>
                       <td><?= $row['semester']; ?></td>
                       <td><?= $row['course']; ?></td>
                       <td><?= $row['section']; ?></td>
+                      <td><?= $row['mobile']; ?></td>
                       <td><?= $row['subject1']; ?></td>
                       <td><?= $row['subject2']; ?></td>
                       <td><?= $row['subject3']; ?></td>
@@ -439,8 +532,8 @@ while($row = $result->fetch_assoc()) {
                       <td><?= $row['subject10']; ?></td>
                       <td>
                         <div class="d-flex gap-1">
-                          <a href="enrollment.php?action=edit&id=<?= $row['id']; ?>" class="btn btn-warning">Edit</a>
-                          <a href="enrollment.php?action=delete&id=<?= $row['id']; ?>" class="btn btn-danger" onclick="return confirm('Are you sure you want to delete this enrollment?');">Delete</a>
+                          <a href="enrollment.php?action=edit&id=<?= $row['id']; ?>&subjectFilter=<?= $subjectFilter ?>&courseFilter=<?= $courseFilter ?>&student=<?= $studentSearch ?>&page=<?= $page ?>" class="btn btn-warning">Edit</a>
+                          <a href="enrollment.php?action=delete&id=<?= $row['id']; ?>&subjectFilter=<?= $subjectFilter ?>&courseFilter=<?= $courseFilter ?>&student=<?= $studentSearch ?>&page=<?= $page ?>" class="btn btn-danger" onclick="return confirm('Are you sure you want to delete this enrollment?');">Delete</a>
                         </div>
                       </td>
                     </tr>
@@ -448,6 +541,30 @@ while($row = $result->fetch_assoc()) {
                 </tbody>
               </table>
             </div>
+            <!-- ================= PAGINATION ================= -->
+            <nav class="mt-1">
+              <ul class="pagination pagination-sm justify-content-center">
+                <?php if ($page > 1): ?>
+                  <li class="page-item">
+                    <a class="page-link" href="?subjectFilter=<?= $subjectFilter ?>&courseFilter=<?= $courseFilter ?>&student=<?= $studentSearch ?>&page=<?= $page - 1 ?>">Previous</a>
+                  </li>
+                <?php endif; ?>
+                <?php
+                $start = max(1, $page - 2);
+                $end   = min($totalPages, $page + 2);
+                for ($i = $start; $i <= $end; $i++):
+                ?>
+                  <li class="page-item <?= $i == $page ? 'active' : '' ?>">
+                    <a class="page-link" href="?subjectFilter=<?= $subjectFilter ?>&courseFilter=<?= $courseFilter ?>&student=<?= $studentSearch ?>&page=<?= $i ?>"><?= $i ?></a>
+                  </li>
+                <?php endfor; ?>
+                <?php if ($page < $totalPages): ?>
+                  <li class="page-item">
+                    <a class="page-link" href="?subjectFilter=<?= $subjectFilter ?>&courseFilter=<?= $courseFilter ?>&student=<?= $studentSearch ?>&page=<?= $page + 1 ?>">Next</a>
+                  </li>
+                <?php endif; ?>
+              </ul>
+            </nav>
           </div>
         </div>
       </div>
@@ -470,52 +587,6 @@ while($row = $result->fetch_assoc()) {
         width: "100%",
         theme: 'bootstrap-5'
       });
-    });
-  </script>
-  <script>
-    function filterTable() {
-      const subject = $('#subjectFilter').val()?.toLowerCase() || "";
-      const course  = $('#courseFilter').val()?.toLowerCase() || "";
-      const search  = $('#student').val().toLowerCase();
-      $("#superAdminStudentTable tbody tr").each(function() {
-        let row = $(this);
-
-        let rowCourse  = row.find("td:nth-child(6)").text().toLowerCase();
-        let rowSubjects = row.find("td:nth-child(n+8):nth-child(-n+17)").text().toLowerCase();
-        let rowName    = row.find("td:nth-child(2)").text().toLowerCase();
-        let rowRoll    = row.find("td:nth-child(3)").text().toLowerCase();
-        let rowUniRoll = row.find("td:nth-child(4)").text().toLowerCase();
-
-        let match = true;
-
-        if (course && !rowCourse.includes(course)) match = false;
-        if (subject && !rowSubjects.includes(subject)) match = false;
-        if (search && !(
-          rowName.includes(search) ||
-          rowRoll.includes(search) ||
-          rowUniRoll.includes(search)
-        )) match = false;
-
-        row.toggle(match);
-      });
-      let counter = 1;
-      $("#superAdminStudentTable tbody tr:visible").each(function() {
-        $(this).find("td:first").text(counter++);
-      });
-    }
-
-    // Events
-    $('#subjectFilter').on('change', filterTable);
-    $('#courseFilter').on('change', filterTable);
-    $('#student').on('keyup', filterTable);
-
-    // Reset button
-    $('a#resetBtn').on('click', function(e) {
-      e.preventDefault();
-      $('#subjectFilterS').val('').trigger('change');
-      $('#courseFilterS').val('').trigger('change');
-      $('#student').val('');
-      filterTable();
     });
   </script>
 </body>

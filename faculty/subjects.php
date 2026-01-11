@@ -26,7 +26,7 @@ if(isset($_POST['addSubject']) && $_SERVER['REQUEST_METHOD'] == 'POST'){
   $course = $_POST['course'] ?? '';
   $attendaceType = $_POST['attendanceType'];
   $semester = $_POST['semester'] ?? '';
-  $sections = isset($_POST['section']) && is_array($_POST['section']) ? array_values($_POST['section']) : [];
+  $sections = isset($_POST['section']) ? json_decode($_POST['section'], true) : [];
   $sectionsJSON = json_encode($sections);
   
   $sql = "INSERT INTO teacher_subjects (teacherId, department, type, subject, attendanceType, course, sections, semester, academicYear) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
@@ -82,8 +82,8 @@ if(isset($_POST['updateSubject']) && $_SERVER['REQUEST_METHOD'] == 'POST'){
   $attendaceType = $_POST['attendanceType'];
   $course = $_POST['course'] ?? '';
   $semester = $_POST['semester'] ?? '';
-  $sections = isset($_POST['section']) && is_array($_POST['section']) ? array_values($_POST['section']) : [];
-  $sectionsJSON = !empty($sections) ? json_encode($sections) : '';
+  $sections = isset($_POST['section']) ? json_decode($_POST['section'], true) : [];
+  $sectionsJSON = json_encode($sections);
 
   $sql = "UPDATE teacher_subjects SET attendanceType = ?, course = ?, sections = ?, semester = ? WHERE id = ? AND teacherId = ?";
   $stmt = $conn->prepare($sql);
@@ -111,12 +111,34 @@ if ($result->num_rows > 0) {
     $departments[] = $row;
   }
 }
-$sql = "SELECT * FROM subjects ORDER BY subjectCode";
-$result = $conn->query($sql);
-if ($result->num_rows > 0) {
-  while ($row = $result->fetch_assoc()) {
-    $subjects[] = $row;
+// $sql = "SELECT * FROM subjects ORDER BY subjectCode";
+// $result = $conn->query($sql);
+// if ($result->num_rows > 0) {
+//   while ($row = $result->fetch_assoc()) {
+//     $subjects[] = $row;
+//   }
+// }
+if(isset($_POST['department']) && isset($_POST['type'])){
+  $department = $_POST['department'];
+  $type = $_POST['type'];
+  if(empty($department) || empty($type)){
+    echo json_encode([]);
+    exit();
   }
+  $sql = "SELECT * FROM subjects WHERE department = ? AND type = ? ORDER BY subjectCode";
+  $stmt = $conn->prepare($sql);
+  $stmt->bind_param("ss", $department, $type);
+  $stmt->execute();
+  $result = $stmt->get_result();
+  $stmt->close();
+  if ($result->num_rows > 0) {
+    $subjects = [];
+    while ($row = $result->fetch_assoc()) {
+      $subjects[] = $row;
+    }
+  }
+  echo json_encode($subjects);
+  exit();
 }
 $sql = "SELECT DISTINCT course from enrollment WHERE status = 'Current' ORDER BY course";
 $result = $conn->query($sql);
@@ -213,6 +235,7 @@ $stmt->close();
                     <option value="SEC">SEC</option>
                     <option value="VAC">VAC</option>
                     <option value="AEC">AEC</option>
+                    <option value="SBC">SBC</option>
                   </select>
                   <?php } else { ?>
                     <input type="text" class="form-control" value="<?= $editSubject['type']; ?>" readonly>
@@ -262,24 +285,38 @@ $stmt->close();
                 </div>
               </div>
               <div class="form-group mb-1">
-                <label for="section" class="form-label m-0">Section</label>
-                <div class="input-group d-flex">
-                  <span class="input-group-text"><i class="fa fa-key"></i></span>
-                  <select name="section[]" id="section" class="form-select" multiple>
-                    <?php foreach($sections as $section){
-                      if(trim($section) !== '') {
-                        $selected = '';
-                        if(isset($editSubject)) {
-                          $existingSections = json_decode($editSubject['sections'], true);
-                          if(in_array($section, $existingSections)) {
-                            $selected = 'selected';
-                          }
-                        }
-                    ?>
-                        <option value="<?= $section ?>" <?= $selected ?>><?= $section ?></option>
-                    <?php } } ?>
-                  </select>
+                <label class="form-label m-0">Section</label>
+                <div class="dropdown w-100">
+                  <button class="form-control dropdown-toggle text-start"
+                        type="button"
+                        id="sectionDropdown"
+                        data-bs-toggle="dropdown"
+                        aria-expanded="false">
+                    Select Section(s)
+                  </button>
+                  <ul class="dropdown-menu w-100 px-2" aria-labelledby="sectionDropdown">
+                  <?php
+                    $existingSections = isset($editSubject)
+                      ? json_decode($editSubject['sections'], true)
+                      : [];
+                    foreach ($sections as $section):
+                      if(trim($section) === '') continue;
+                      $checked = in_array($section, $existingSections) ? 'checked' : '';
+                  ?>
+                    <li class="dropdown-item">
+                      <label class="d-flex align-items-center gap-2">
+                        <input type="checkbox"
+                               class="section-checkbox"
+                               value="<?= $section ?>"
+                               <?= $checked ?>>
+                        <?= $section ?>
+                      </label>
+                    </li>
+                  <?php endforeach; ?>
+                  </ul>
                 </div>
+                <!-- Hidden input to send JSON -->
+                <input type="hidden" name="section" id="sectionInput">
               </div>
               <div class="form-group mb-1">
                 <label for="semester" class="form-label m-0">Semester</label>
@@ -370,38 +407,39 @@ $stmt->close();
   <script>
     <?php if(!isset($editSubject)) { ?>
 
-    const subjects = <?= json_encode($subjects); ?>;
     const departmentSelect = document.getElementById('department');
     const typeSelect = document.getElementById('type');
     const subjectSelect = document.getElementById('subject');
 
-    function resetSubjectSelect() {
+    function resetSubjects() {
       subjectSelect.innerHTML = '<option value="" selected disabled>Select Subject Type</option>';
+      subjectSelect.disabled = true;
     }
-    departmentSelect.addEventListener('change', () => {
-      resetSubjectSelect();
-      if (typeSelect.value) updateSubjects();
-    });
-    typeSelect.addEventListener('change', () => {
-      resetSubjectSelect();
-      if (departmentSelect.value) updateSubjects();
-    });
-    function updateSubjects() {
-      const selectedDept = departmentSelect.value;
-      const selectedType = typeSelect.value;
 
-      const filtered = subjects.filter(s => s.department === selectedDept && s.type === selectedType);
+    async function loadSubjects() {
+      const department = departmentSelect.value;
+      const type = typeSelect.value;
+      if(!department || !type) return;
+      resetSubjects();
 
-      if (filtered.length > 0) {
-        filtered.forEach(sub => {
-          const option = document.createElement('option');
-          option.value = '(' + sub.subjectCode + ') ' + sub.name;
-          option.textContent = '(' + sub.subjectCode + ') ' + sub.name;
-          subjectSelect.appendChild(option);
-        });
-        subjectSelect.disabled = false;
-      }
+      const response = await fetch('subjects.php', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+        body: `department=${department}&type=${type}`
+      });
+
+      const subjects = await response.json();
+      subjects.forEach(sub => {
+        const option = document.createElement('option');
+        option.value = `(${sub.subjectCode}) ${sub.name}`;
+        option.textContent = `(${sub.subjectCode}) ${sub.name}`;
+        subjectSelect.appendChild(option);
+      });
+      subjectSelect.disabled = false;
     }
+    departmentSelect.addEventListener('change', loadSubjects);
+    typeSelect.addEventListener('change', loadSubjects);
+
     <?php } ?>
 
     $(document).ready(function() {
@@ -409,10 +447,32 @@ $stmt->close();
         theme: 'bootstrap-5',
         placeholder: "Select Subject",
       });
-      $('#section').select2({
-        theme: 'bootstrap-5',
-        placeholder: "Select Section(s)",
+    });
+    
+    document.addEventListener('DOMContentLoaded', () => {
+      const checkboxes = document.querySelectorAll('.section-checkbox');
+      const hiddenInput = document.getElementById('sectionInput');
+      const button = document.getElementById('sectionDropdown');
+    
+      function updateSections() {
+        const selected = [];
+        checkboxes.forEach(cb => {
+          if (cb.checked) selected.push(cb.value);
+        });
+    
+        hiddenInput.value = JSON.stringify(selected);
+    
+        button.textContent = selected.length
+          ? selected.join(', ')
+          : 'Select Section(s)';
+      }
+    
+      checkboxes.forEach(cb => {
+        cb.addEventListener('change', updateSections);
       });
+    
+      // Initial load (edit mode)
+      updateSections();
     });
   </script>
 </body>

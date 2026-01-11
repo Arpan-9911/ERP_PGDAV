@@ -103,6 +103,15 @@ if(isset($_POST['subjectSelection']) && $_SERVER['REQUEST_METHOD'] == 'POST'){
   $data = json_encode($subjectsPasses);
   $submissionId = $_POST['submissionId'] ?? '';
   if(!empty($submissionId)){
+    if($_POST['partialId'] === $submissionId){
+      $sql = "UPDATE submissions SET data = ?, status = 'Partial Submitted' WHERE id = ?";
+      $stmt = $conn->prepare($sql);
+      $stmt->bind_param("si", $data, $submissionId);
+      $stmt->execute();
+      $stmt->close();
+      header("Location: dashboard.php");
+      exit();
+    }
     $sql = "UPDATE submissions SET data = ?, status = 'Submitted' WHERE id = ?";
     $stmt = $conn->prepare($sql);
     $stmt->bind_param("si", $data, $submissionId);
@@ -123,6 +132,7 @@ if(isset($_POST['subjectSelection']) && $_SERVER['REQUEST_METHOD'] == 'POST'){
 $form = null;
 $submission = null;
 $canOpenForm = false;
+$partialOpen = false;
 $message = null;
 if (!empty($enrollment)) {
   $semester = $enrollment['semester'];
@@ -159,14 +169,27 @@ if (!empty($enrollment)) {
       if ($submission['status'] === 'Submitted') {
         $message = [
           'type' => 'warning',
-          'text' => 'Form already submitted. Waiting for admin approval.'
+          'text' => 'Form already submitted. Waiting for admin approval. Click to Edit.'
         ];
-      } elseif ($submission['status'] === 'Rejected') {
+        $canOpenForm = true;
+      } else if ($submission['status'] === 'Partial'){
+        $message = [
+          'type' => 'warning',
+          'text' => 'Form partially Approved. Choose your rejected subjects.'
+        ];
+        $partialOpen = true;
+        $canOpenForm = true;
+      } else if ($submission['status'] === 'Rejected') {
         $message = [
           'type' => 'danger',
           'text' => 'Your submission was rejected. Please re-submit the form.'
         ];
         $canOpenForm = true;
+      } else if ($submission['status'] === 'Partial Submitted') {
+        $message = [
+          'type' => 'warning',
+          'text' => 'Waiting for admin approval. No editing after partial submission.'
+        ];
       }
     }
     $stmt->close();

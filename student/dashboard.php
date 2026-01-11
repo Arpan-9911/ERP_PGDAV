@@ -172,11 +172,16 @@ include_once 'allRecords.php';
   <!-- Subject Selection Modal -->
   <?php if($canOpenForm && !empty($form['data'])){ 
     $formData = json_decode($form['data'], true);
+    $selectedSubjects = [];
+    if (!empty($submission['data'])) {
+      $selectedSubjects = json_decode($submission['data'], true);
+    }
   ?>
     <div class="modal fade" id="subjectSelectionModal" tabindex="-1" aria-hidden="true">
       <div class="modal-dialog modal-dialog-centered modal-lg">
         <form class="modal-content" method="post" id="subjectSelectionForm">
           <input type="hidden" name="submissionId" value="<?= $submission['id'] ?? '' ?>">
+          <input type="hidden" name="partialId" value="<?= $partialOpen ? $submission['id'] : '' ?>">
           <div class="modal-header">
             <h5 class="modal-title">
               <i class="fa-solid fa-key me-1"></i> Subject Selection<br>
@@ -185,23 +190,46 @@ include_once 'allRecords.php';
           </div>
           <div class="modal-body">
             
-            <p class="text-danger">* <?= $form['remark'] ?></p>
+            <p class="text-danger">* <?= nl2br($form['remark']) ?></p>
             <?php foreach ($formData as $group => $subs): ?>
               <div class="mb-3">
                 <label class="form-label fw-semibold">
                   <?= htmlspecialchars($group) ?>
                 </label>
+
+                <?php
+                  $hasValue = isset($selectedSubjects[$group]) && $selectedSubjects[$group] !== '';
+                  $locked   = $partialOpen && $hasValue;
+                ?>
+
                 <select
                   name="subjects[<?= $group ?>]"
                   class="form-select"
+                  <?= $locked ? 'disabled' : '' ?>
                 >
                   <option value="">-- Select Subject --</option>
                   <?php foreach ($subs as $sub): ?>
-                    <option value="<?= $sub ?>">
+                    <option 
+                      value="<?= $sub ?>"
+                      <?= ($hasValue && $selectedSubjects[$group] == $sub) ? 'selected' : '' ?>
+                    >
                       <?= $sub ?>
                     </option>
                   <?php endforeach; ?>
                 </select>
+
+                <?php if ($locked): ?>
+                  <!-- keep value submitted even if disabled -->
+                  <input
+                    type="hidden"
+                    name="subjects[<?= $group ?>]"
+                    value="<?= htmlspecialchars($selectedSubjects[$group]) ?>"
+                  >
+                  <small class="text-success fst-italic">
+                    Approved — cannot be changed
+                  </small>
+                <?php endif; ?>
+
               </div>
             <?php endforeach; ?>
           </div>

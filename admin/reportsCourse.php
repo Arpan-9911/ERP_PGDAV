@@ -127,6 +127,9 @@ if($selectedCourse != '' && $selectedAcademicYear != '' && $selectedSemester != 
   if($result && $result->num_rows > 0){
     while($row = $result->fetch_assoc()){
       $iaMap[$row['rollNo']][$row['semester']][$row['subject']] = [
+        'attendance' => $row['attendance'],
+        'assignment' => $row['assignment'],
+        'test' => $row['test'],
         'ia_max' => $row['attendance_max']+$row['assignment_max']+$row['test_max'],
         'ia' => $row['attendance']+$row['assignment']+$row['test'],
       ];
@@ -185,6 +188,9 @@ if($selectedCourse != '' && $selectedAcademicYear != '' && $selectedSemester != 
     }
     td:nth-child(8){
       text-wrap: nowrap;
+    }
+    td button{
+      font-size: 11px !important;
     }
   </style>
 </head>
@@ -255,6 +261,7 @@ if($selectedCourse != '' && $selectedAcademicYear != '' && $selectedSemester != 
                       <th colspan="2">IA</th>
                       <th colspan="2">CA</th>
                       <th colspan="2">Practical</th>
+                      <th rowspan="2">Action</th>
                     </tr>
                     <tr>
                       <th>Max</th>
@@ -300,6 +307,23 @@ if($selectedCourse != '' && $selectedAcademicYear != '' && $selectedSemester != 
                         <td><?= empty($ca) ? '-' : $ca['ca'] ?></td>
                         <td><?= empty($practical) ? '-' : $practical['practical_max'] ?></td>
                         <td><?= empty($practical) ? '-' : $practical['practical'] ?></td>
+                        <td>
+                          <button 
+                            class="btn btn-sm py-0 btn-warning editMarksBtn"
+                            data-roll="<?= $student['rollNo'] ?>"
+                            data-semester="<?= $student['semester'] ?>"
+                            data-subject="<?= $subject ?>"
+                            data-course="<?= $student['course'] ?>"
+                            data-year="<?= $selectedAcademicYear ?>"
+                            data-attendance="<?= $ia['attendance'] ?? '' ?>"
+                            data-assignment="<?= $ia['assignment'] ?? '' ?>"
+                            data-test="<?= $ia['test'] ?? '' ?>"
+                            data-ca="<?= $ca['ca'] ?? '' ?>"
+                            data-practical="<?= $practical['practical'] ?? '' ?>"
+                          >
+                            Edit
+                          </button>
+                        </td>
                       </tr>
 
                       <!-- Remaining Subjects -->
@@ -325,12 +349,30 @@ if($selectedCourse != '' && $selectedAcademicYear != '' && $selectedSemester != 
                           <td><?= empty($ca) ? '-' : $ca['ca'] ?></td>
                           <td><?= empty($practical) ? '-' : $practical['practical_max'] ?></td>
                           <td><?= empty($practical) ? '-' : $practical['practical'] ?></td>
+                          <td>
+                            <button 
+                              class="btn btn-sm py-0 btn-warning editMarksBtn"
+                              data-roll="<?= $student['rollNo'] ?>"
+                              data-semester="<?= $student['semester'] ?>"
+                              data-subject="<?= $subject ?>"
+                              data-course="<?= $student['course'] ?>"
+                              data-year="<?= $selectedAcademicYear ?>"
+                              data-attendance="<?= $ia['attendance'] ?? '' ?>"
+                              data-assignment="<?= $ia['assignment'] ?? '' ?>"
+                              data-test="<?= $ia['test'] ?? '' ?>"
+                              data-ca="<?= $ca['ca'] ?? '' ?>"
+                              data-practical="<?= $practical['practical'] ?? '' ?>"
+                            >
+                              Edit
+                            </button>
+                          </td>
                         </tr>
                       <?php
                         }
                       }
                       ?>
                   </tbody>
+                </table>
               </div>
             </div>
           <?php } ?>
@@ -339,6 +381,49 @@ if($selectedCourse != '' && $selectedAcademicYear != '' && $selectedSemester != 
       </div>
     </div>
   </section>
+
+  <!-- Editing by Admin -->
+  <div class="modal fade" id="editMarksModal">
+    <div class="modal-dialog modal-dialog-centered">
+      <form id="editMarksForm" class="modal-content">
+        <div class="modal-header">
+          <h5>Edit Marks</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        </div>
+        <div class="modal-body">
+          <input type="hidden" name="rollNo">
+          <input type="hidden" name="semester">
+          <input type="hidden" name="subject">
+          <input type="hidden" name="course">
+          <input type="hidden" name="academicYear">
+          <div class="mb-2">
+            <label>Attendance</label>
+            <input type="number" step="any" name="attendance" class="form-control">
+          </div>
+          <div class="mb-2">
+            <label>Assignment</label>
+            <input type="number" step="any" name="assignment" class="form-control">
+          </div>
+          <div class="mb-2">
+            <label>Test</label>
+            <input type="number" step="any" name="test" class="form-control">
+          </div>
+          <div class="mb-2">
+            <label>CA</label>
+            <input type="number" step="any" name="ca" class="form-control">
+          </div>
+          <div class="mb-2">
+            <label>Practical</label>
+            <input type="number" step="any" name="practical" class="form-control">
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-success">Save</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.7/dist/js/bootstrap.bundle.min.js"></script>
   <script src="../js/sidebar.js"></script>
   <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
@@ -359,6 +444,35 @@ if($selectedCourse != '' && $selectedAcademicYear != '' && $selectedSemester != 
         placeholder: "-- SELECT ACADEMIC YEAR --",
         allowClear: false,
         theme: 'bootstrap-5'
+      });
+    });
+
+    $(document).on('click', '.editMarksBtn', function () {
+      const btn = $(this);
+
+      $('#editMarksForm [name=rollNo]').val(btn.data('roll'));
+      $('#editMarksForm [name=semester]').val(btn.data('semester'));
+      $('#editMarksForm [name=subject]').val(btn.data('subject'));
+      $('#editMarksForm [name=course]').val(btn.data('course'));
+      $('#editMarksForm [name=academicYear]').val(btn.data('year'));
+
+      $('#editMarksForm [name=attendance]').val(btn.data('attendance'));
+      $('#editMarksForm [name=assignment]').val(btn.data('assignment'));
+      $('#editMarksForm [name=test]').val(btn.data('test'));
+      $('#editMarksForm [name=ca]').val(btn.data('ca'));
+      $('#editMarksForm [name=practical]').val(btn.data('practical'));
+
+      new bootstrap.Modal('#editMarksModal').show();
+    });
+
+    $('#editMarksForm').submit(function (e) {
+      e.preventDefault();
+      $.post('reportsCourseUpdate.php', $(this).serialize(), function (res) {
+        if (res === 'success') {
+          location.reload();
+        } else {
+          alert(res);
+        }
       });
     });
   </script>

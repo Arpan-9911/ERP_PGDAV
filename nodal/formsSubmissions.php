@@ -11,21 +11,20 @@ error_reporting(E_ALL);
 
 include_once '../includes/db.php';
 $nodalId = $_SESSION['nodal'];
-if($nodalId == 1){
-  $semesters = [1, 2];
-} else if($nodalId == 2){
-  $semesters = [3, 4];
-} else if($nodalId == 3){
-  $semesters = [5, 6];
-} else {
-  $semesters = [7, 8];
-}
+if ($nodalId == 1) $semesters = [1,2];
+elseif ($nodalId == 2) $semesters = [3,4];
+elseif ($nodalId == 3) $semesters = [5,6];
+else $semesters = [7,8];
 
-if($_SERVER['REQUEST_METHOD'] == 'POST'){
+$limit = 100;
+$page = isset($_GET['page']) && $_GET['page'] > 0 ? (int)$_GET['page'] : 1;
+$offset = ($page - 1) * $limit;
+
+if($_SERVER['REQUEST_METHOD'] == 'POST' && !isset($_POST['partialSubmit'], $_POST['partial_id'])){
   $semester = $_POST['semester'];
   $data = $_POST['data'];
   $remark = $_POST['remark'];
-  if (!empty($_POST['form_id'])) {
+  if (isset($_POST['form_id'])&&!empty($_POST['form_id'])) {
     // UPDATE
     $stmt = $conn->prepare(
       "UPDATE forms SET semester = ?, data = ?, remark = ? WHERE id = ?"
@@ -35,7 +34,7 @@ if($_SERVER['REQUEST_METHOD'] == 'POST'){
   } else {
     // INSERT
     $stmt = $conn->prepare(
-      "INSERT INTO forms (semester, data, remark) VALUES (?, ?)"
+      "INSERT INTO forms (semester, data, remark) VALUES (?, ?, ?)"
     );
     $stmt->bind_param('iss', $semester, $data, $remark);
     $_SESSION['success'] = 'Form added successfully';
@@ -91,79 +90,167 @@ if(isset($_GET['action']) && $_GET['action'] == 'reject' && isset($_GET['id'])){
   $stmt->bind_param('i', $id);
   $stmt->execute();
   $stmt->close();
+  header("Location: formsSubmissions.php");
+  exit();
+}
+
+// handle reject leftover submission
+if(isset($_GET['action']) && $_GET['action'] == 'rejectLeft' && isset($_GET['subject'])){
+  $subject = $_GET['subject'];
+  $sql = "UPDATE submissions SET status = 'Rejected' WHERE JSON_SEARCH(data, 'one', ?) IS NOT NULL AND semester IN (".implode(',', $semesters).") AND status = 'Submitted'";
+  $stmt = $conn->prepare($sql);
+  $stmt->bind_param('s', $subject);
+  $stmt->execute();
+  $stmt->close();
+
   $_SESSION['success'] = 'Submission rejected successfully';
   header("Location: formsSubmissions.php");
   exit();
 }
 
-// handle approve submission
-if(isset($_GET['action']) && $_GET['action'] == 'approve' && isset($_GET['id'])){
+// handle delete submission
+if(isset($_GET['action']) && $_GET['action'] == 'delete' && isset($_GET['id'])){
   $id = $_GET['id'];
-  $sql = "UPDATE submissions SET status = 'Approved' WHERE id = ? AND semester IN (".implode(',', $semesters).")";
+  $sql = "DELETE FROM submissions WHERE id = ?";
   $stmt = $conn->prepare($sql);
   $stmt->bind_param('i', $id);
-  $res = $stmt->execute();
+  $stmt->execute();
   $stmt->close();
-  // Get the student rollNo and semester and map the subject to the enrollment table
-  if($res){
-    $sql = "SELECT * FROM submissions WHERE id = ?";
-    $stmt = $conn->prepare($sql);
-    $stmt->bind_param('i', $id);
-    $stmt->execute();
-    $subRes = $stmt->get_result();
-    $sub = $subRes->fetch_assoc();
-    $rollNo = $sub['rollNo'];
-    $semester = $sub['semester'];
-    $data = json_decode($sub['data'], true);
+  $_SESSION['success'] = 'Submission deleted successfully';
+  header("Location: formsSubmissions.php");
+  exit();
+}
+
+function approveSubmission($conn, $id, $semesters, $overrideData = null, $status = 'Approved') {
+  // Update status
+  $sql = "
+    UPDATE submissions 
+    SET status = ?
+    WHERE id = ? AND semester IN (".implode(',', $semesters).")
+  ";
+  $stmt = $conn->prepare($sql);
+  $stmt->bind_param('si', $status, $id);
+  if(!$stmt->execute()){
     $stmt->close();
+    return false;
+  }
+  $stmt->close();
+  // Fetch submission
+  $stmt = $conn->prepare("SELECT * FROM submissions WHERE id = ?");
+  $stmt->bind_param('i', $id);
+  $stmt->execute();
+  $res = $stmt->get_result();
+  $sub = $res->fetch_assoc();
+  $stmt->close();
+  if(!$sub) return false;
+  $rollNo   = $sub['rollNo'];
+  $semester = $sub['semester'];
+  // Decide data source
+  $data = $overrideData ?? json_decode($sub['data'], true);
+  if (!is_array($data) || empty($data)) return true;
+  // Clean subjects
+  $newSubjects = [];
+  foreach ($data as $type => $subject) {
+    $clean = preg_replace('/^\[[^\]]+\]\s*/', '', $subject);
+    $newSubjects[] = trim($clean);
+  }
+  if (empty($newSubjects)) return true;
+  // Fetch enrollment
+  $sql = "
+    SELECT subject1, subject2, subject3, subject4, subject5,
+           subject6, subject7, subject8, subject9, subject10
+    FROM enrollment
+    WHERE rollNo = ? AND semester = ?
+  ";
+  $stmt = $conn->prepare($sql);
+  $stmt->bind_param('si', $rollNo, $semester);
+  $stmt->execute();
+  $enr = $stmt->get_result()->fetch_assoc();
+  $stmt->close();
+  // Existing subjects
+  $finalSubjects = [
+    $enr['subject1'], $enr['subject2'], $enr['subject3'], $enr['subject4'], $enr['subject5'],
+    $enr['subject6'], $enr['subject7'], $enr['subject8'], $enr['subject9'], $enr['subject10']
+  ];
 
-    $newSubjects = [];
-    foreach($data as $type => $newSub){
-      $clean = preg_replace('/^\[[^\]]+\]\s*/', '', $newSub);
-      $newSubjects[] = trim($clean);
-    }
-    if(!empty($newSubjects)){
-      $sql = "SELECT subject1, subject2, subject3, subject4, subject5,
-                      subject6, subject7, subject8, subject9, subject10
-                      FROM enrollment WHERE rollNo = ? AND semester = ?";
-      $stmt = $conn->prepare($sql);
-      $stmt->bind_param('si', $rollNo, $semester);
-      $stmt->execute();
-      $enrRes = $stmt->get_result();
-      $enr = $enrRes->fetch_assoc();
-      $stmt->close();
-
-      $preFilledSubjects = [];
-      if($enr['subject1'] != null) $preFilledSubjects[] = $enr['subject1'];
-      if($enr['subject2'] != null) $preFilledSubjects[] = $enr['subject2'];
-      if($enr['subject3'] != null) $preFilledSubjects[] = $enr['subject3'];
-      if($enr['subject4'] != null) $preFilledSubjects[] = $enr['subject4'];
-      if($enr['subject5'] != null) $preFilledSubjects[] = $enr['subject5'];
-      if($enr['subject6'] != null) $preFilledSubjects[] = $enr['subject6'];
-      if($enr['subject7'] != null) $preFilledSubjects[] = $enr['subject7'];
-      if($enr['subject8'] != null) $preFilledSubjects[] = $enr['subject8'];
-      if($enr['subject9'] != null) $preFilledSubjects[] = $enr['subject9'];
-      if($enr['subject10'] != null) $preFilledSubjects[] = $enr['subject10'];
-
-      $finalSubjects = array_merge($preFilledSubjects, $newSubjects);
-      $finalSubjects = array_unique($finalSubjects);
-      $finalSubjects = array_values($finalSubjects);
-      $finalSubjects = array_pad($finalSubjects, 10, null);
-
-      $sql = "UPDATE enrollment SET subject1 = ?, subject2 = ?, subject3 = ?, subject4 = ?, subject5 = ?,
-                      subject6 = ?, subject7 = ?, subject8 = ?, subject9 = ?, subject10 = ?
-                      WHERE rollNo = ? AND semester = ?";
-      $stmt = $conn->prepare($sql);
-      $stmt->bind_param('sssssssssssi', $finalSubjects[0], $finalSubjects[1], $finalSubjects[2], $finalSubjects[3], $finalSubjects[4],
-                        $finalSubjects[5], $finalSubjects[6], $finalSubjects[7], $finalSubjects[8], $finalSubjects[9],
-                        $rollNo, $semester);
-      $stmt->execute();
-      $stmt->close();
-      header("Location: formsSubmissions.php");
-      exit();
+  // Insert new subjects into first available empty slots
+  foreach ($newSubjects as $sub) {
+    if (in_array($sub, $finalSubjects, true)) continue;
+    for ($i = 0; $i < 10; $i++) {
+      if (empty($finalSubjects[$i])) {
+        $finalSubjects[$i] = $sub;
+        break;
+      }
     }
   }
+  // Update enrollment
+  $sql = "
+    UPDATE enrollment SET
+      subject1 = ?, subject2 = ?, subject3 = ?, subject4 = ?, subject5 = ?,
+      subject6 = ?, subject7 = ?, subject8 = ?, subject9 = ?, subject10 = ?
+    WHERE rollNo = ? AND semester = ?
+  ";
+  $stmt = $conn->prepare($sql);
+  $stmt->bind_param(
+    'sssssssssssi',
+    $finalSubjects[0], $finalSubjects[1], $finalSubjects[2], $finalSubjects[3], $finalSubjects[4],
+    $finalSubjects[5], $finalSubjects[6], $finalSubjects[7], $finalSubjects[8], $finalSubjects[9],
+    $rollNo, $semester
+  );
+  $stmt->execute();
+  $stmt->close();
+  return true;
 }
+
+// handle approve submission
+if (isset($_GET['action'], $_GET['id']) && $_GET['action'] === 'approve') {
+  approveSubmission($conn, (int)$_GET['id'], $semesters, null, 'Approved');
+  header("Location: formsSubmissions.php");
+  exit();
+}
+
+// handle partial approval
+if (isset($_POST['partialSubmit'], $_POST['partial_id'])) {
+  $id = (int)$_POST['partial_id'];
+  $selectedSubjects = $_POST['subjects'] ?? [];
+  if (empty($selectedSubjects)) {
+    $_SESSION['error'] = 'At least one subject must be approved';
+    header("Location: formsSubmissions.php");
+    exit();
+  }
+  // Fetch original data
+  $stmt = $conn->prepare("SELECT data FROM submissions WHERE id = ?");
+  $stmt->bind_param('i', $id);
+  $stmt->execute();
+  $oldData = json_decode($stmt->get_result()->fetch_assoc()['data'], true);
+  $stmt->close();
+  // Filter subjects (ONLY deselect allowed)
+  $filteredData = [];
+  foreach ($oldData as $type => $subject) {
+    if (in_array($subject, $selectedSubjects)) {
+      $filteredData[$type] = $subject;
+    } else {
+      $filteredData[$type] = '';
+    }
+  }
+  if (empty($filteredData)) {
+    $_SESSION['error'] = 'No subjects left after partial approval';
+    header("Location: formsSubmissions.php");
+    exit();
+  }
+  // Save filtered data
+  $json = json_encode($filteredData);
+  $stmt = $conn->prepare("UPDATE submissions SET data = ? WHERE id = ?");
+  $stmt->bind_param('si', $json, $id);
+  $stmt->execute();
+  $stmt->close();
+  // 🔁 Reuse SAME approval pipeline
+  approveSubmission($conn, $id, $semesters, $filteredData, 'Partial');
+  header("Location: formsSubmissions.php");
+  exit();
+}
+
+
 
 // Get all forms
 $allForms = [];
@@ -185,15 +272,79 @@ if ($result->num_rows > 0) {
   }
 }
 
+$countSql = "
+  SELECT COUNT(*) AS total
+  FROM submissions
+  WHERE semester IN (".implode(',', $semesters).")
+";
+$countRes = $conn->query($countSql);
+$totalRows = $countRes->fetch_assoc()['total'];
+$totalPages = ceil($totalRows / $limit);
+
+
 // Get all submissions
 $allSubmissions = [];
-$sql = "SELECT * FROM submissions WHERE semester IN (".implode(',', $semesters).") ORDER BY FIELD(status, 'Submitted', 'Approved', 'Rejected')";
-$result = $conn->query($sql);
-if ($result->num_rows > 0) {
-  while ($row = $result->fetch_assoc()) {
-    $allSubmissions[] = $row;
+$sql = "
+  SELECT *
+  FROM submissions
+  WHERE semester IN (".implode(',', $semesters).")
+  ORDER BY FIELD(status, 'Partial Submitted', 'Submitted', 'Partial', 'Approved', 'Rejected'), id
+  LIMIT ? OFFSET ?
+";
+$stmt = $conn->prepare($sql);
+$stmt->bind_param('ii', $limit, $offset);
+$stmt->execute();
+$result = $stmt->get_result();
+while ($row = $result->fetch_assoc()) {
+  $allSubmissions[] = $row;
+}
+$stmt->close();
+
+
+$subjectCounts = [];
+$sql = "
+  SELECT status, data
+  FROM submissions
+  WHERE semester IN (".implode(',', $semesters).")
+    AND status IN ('Submitted', 'Partial Submitted', 'Partial','Approved', 'Rejected')
+";
+
+$res = $conn->query($sql);
+while ($row = $res->fetch_assoc()) {
+  $data = json_decode($row['data'], true);
+  if (!is_array($data)) continue;
+  foreach ($data as $type => $subject) {
+    if (empty($subject)) continue;
+    $clean = trim($subject);
+    if (!isset($subjectCounts[$clean])) {
+      $subjectCounts[$clean] = [
+        'total' => 0,
+        'approved' => 0
+      ];
+    }
+    $subjectCounts[$clean]['total']++;
+    if ($row['status'] === 'Approved' || $row['status'] === 'Partial') {
+      $subjectCounts[$clean]['approved']++;
+    }
   }
 }
+uasort($subjectCounts, function ($a, $b) {
+  return $b['total'] <=> $a['total'];
+});
+
+$partialSubmission = null;
+if (isset($_GET['action'], $_GET['id']) && $_GET['action'] === 'partialApprove') {
+  $stmt = $conn->prepare("
+    SELECT * FROM submissions 
+    WHERE id = ? AND semester IN (".implode(',', $semesters).")
+  ");
+  $stmt->bind_param('i', $_GET['id']);
+  $stmt->execute();
+  $res = $stmt->get_result();
+  $partialSubmission = $res->fetch_assoc();
+  $stmt->close();
+}
+
 ?>
 
 <!DOCTYPE html>
@@ -208,8 +359,18 @@ if ($result->num_rows > 0) {
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" />
   <style>
     td, th{
-      text-wrap: nowrap;
       padding: 2px !important;
+      font-size: 11px;
+    }
+    .accordion .table-responsive{
+      max-height: 450px;
+      overflow-y: auto;
+    }
+    #submissionsTable td:nth-child(8){
+     min-width: 400px;
+    }
+    #submissionsTable td:nth-child(6), #submissionsTable td:nth-child(2){
+     max-width: 120px;
     }
   </style>
 </head>
@@ -248,157 +409,310 @@ if ($result->num_rows > 0) {
             ?>
 
           </div>
+
           <div class="col-12 p-2 pt-0">
-            <div class="table-responsive border" style="max-height: 200px;">
-              <table class="table table-bordered table-hover table-striped m-0">
-                <thead class="table-primary">
-                  <tr>
-                    <th>#</th>
-                    <th>Semester</th>
-                    <th>Form</th>
-                    <th>Remark</th>
-                    <th>Status</th>
-                    <th>Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <?php
-                  $i = 1;
-                  if(empty($allForms)) {
-                    echo '<tr>
-                      <td colspan="6" class="text-center">No forms found</td>
-                    </tr>';
-                  } else {
-                    foreach ($allForms as $row) {
-                      $data = json_decode($row['data'], true);
-                      $isActive = $row['status'] == 'Active';
-                      echo '<tr>
-                        <td>' . $i++ . '</td>
-                        <td>' . $row['semester'] . '</td>
-                        <td>
-                          <div class="d-flex flex-column gap-1">';
-                      if (!empty($data)) {
-                        foreach ($data as $type => $subjects) {
-                          echo '<div>
-                                  <strong>' . $type . ':</strong><br>
-                                  <span class="text-muted">'
-                                    . implode('<br>', $subjects) .
+            <div class="accordion" id="formsAccordion">
+              <!-- Accordion Item 1 : Forms -->
+              <div class="accordion-item">
+                <h2 class="accordion-header" id="headingForms">
+                  <button class="accordion-button collapsed p-2" type="button"
+                          data-bs-toggle="collapse"
+                          data-bs-target="#collapseForms"
+                          aria-expanded="false"
+                          aria-controls="collapseForms">
+                    Generated Forms
+                  </button>
+                </h2>
+                <div id="collapseForms"
+                    class="accordion-collapse collapse"
+                    aria-labelledby="headingForms"
+                    data-bs-parent="#formsAccordion">
+
+                  <div class="accordion-body p-0">
+                    <div class="table-responsive border">
+                      <table class="table table-bordered table-hover m-0">
+                        <thead class="table-dark">
+                          <tr>
+                            <th>#</th>
+                            <th>Semester</th>
+                            <th>Form</th>
+                            <th>Remark</th>
+                            <th>Status</th>
+                            <th>Actions</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          <?php
+                          $i = 1;
+                          if(empty($allForms)) {
+                            echo '<tr>
+                              <td colspan="6" class="text-center">No forms found</td>
+                            </tr>';
+                          } else {
+                            foreach ($allForms as $row) {
+                              $data = json_decode($row['data'], true);
+                              $isActive = $row['status'] == 'Active';
+                              echo '<tr>
+                                <td>' . $i++ . '</td>
+                                <td>' . $row['semester'] . '</td>
+                                <td>
+                                  <div class="d-flex flex-column gap-1">';
+                              if (!empty($data)) {
+                                foreach ($data as $type => $subjects) {
+                                  echo '<div>
+                                          <strong>' . $type . ':</strong><br>
+                                          <span class="text-muted">'
+                                            . implode('<br>', $subjects) .
+                                          '</span>
+                                        </div>';
+                                }
+                              } else {
+                                echo '<span class="text-muted">No subjects</span>';
+                              }
+                              echo '</div>
+                                </td>
+                                <td>' . nl2br($row['remark']) . '</td>
+                                <td>
+                                  <span class="badge ' . ($isActive ? 'bg-success' : 'bg-secondary') . '">'
+                                    . ($isActive ? 'Active' : 'Closed') .
                                   '</span>
-                                </div>';
-                        }
-                      } else {
-                        echo '<span class="text-muted">No subjects</span>';
-                      }
-                      echo '</div>
-                        </td>
-                        <td>' . $row['remark'] . '</td>
-                        <td>
-                          <span class="badge ' . ($isActive ? 'bg-success' : 'bg-secondary') . '">'
-                            . ($isActive ? 'Active' : 'Closed') .
-                          '</span>
-                        </td>
-                        <td>
-                          <div class="d-flex gap-1">';
-                      if ($isActive) {
-                        echo '<a href="?action=close&id=' . $row['id'] . '"
-                                class="btn btn-sm btn-warning">
-                                Close
-                              </a>';
-                      } else {
-                        echo '<a href="?action=activate&id=' . $row['id'] . '"
-                                class="btn btn-sm btn-success">
-                                Activate
-                              </a>';
-                      }
-                      echo '<a href="?action=edit&id=' . $row['id'] . '"
-                                class="btn btn-sm btn-info">
-                                Edit
-                              </a>
-                          </div>
-                        </td>
-                      </tr>';
-                    }
-                  }
-                  ?>
-                </tbody>
-              </table>
-            </div>
-          </div>
-          <div class="col-12 p-2">
-            <h6 class="text-center">Pending Submissions</h6>
-            <div class="table-responsive border" style="max-height: 250px;">
-              <table class="table table-bordered table-hover table-striped m-0">
-                <thead class="table-primary">
-                  <tr>
-                    <th>#</th>
-                    <th>Name</th>
-                    <th>Roll No</th>
-                    <th>University Roll</th>
-                    <th>Semester</th>
-                    <th>Course</th>
-                    <th>Section</th>
-                    <th>Selection</th>
-                    <th>Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <?php
-                  $i = 1;
-                  if(empty($allSubmissions)) {
-                    echo '<tr>
-                      <td colspan="9" class="text-center">No submissions pending</td>
-                    </tr>';
-                  } else {
-                    foreach ($allSubmissions as $row) {
-                      $selection = json_decode($row['data'], true);
-                      echo '<tr>
-                        <td>' . $i++ . '</td>
-                        <td>' . $row['name'] . '</td>
-                        <td>' . $row['rollNo'] . '</td>
-                        <td>' . $row['universityRoll'] . '</td>
-                        <td>' . $row['semester'] . '</td>
-                        <td>' . $row['course'] . '</td>
-                        <td>' . $row['section'] . '</td>
-                        <td>
-                          <div class="d-flex flex-column">';
-                        if (!empty($selection)) {
-                          foreach ($selection as $type => $subjects) {
-                            echo '<div>
-                                    <strong>' . $type . ':</strong>
-                                    <span class="text-muted">'
-                                      . $subjects .
-                                    '</span>
-                                  </div>';
+                                </td>
+                                <td>
+                                  <div class="d-flex gap-1">';
+                              if ($isActive) {
+                                echo '<a href="?action=close&id=' . $row['id'] . '"
+                                        class="btn btn-sm btn-warning">
+                                        Close
+                                      </a>';
+                              } else {
+                                echo '<a href="?action=activate&id=' . $row['id'] . '"
+                                        class="btn btn-sm btn-success">
+                                        Activate
+                                      </a>';
+                              }
+                              echo '<a href="?action=edit&id=' . $row['id'] . '"
+                                        class="btn btn-sm btn-info">
+                                        Edit
+                                      </a>
+                                  </div>
+                                </td>
+                              </tr>';
+                            }
                           }
+                          ?>
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Accordion Item 2 : Subjects Filled -->
+              <div class="accordion-item">
+                <h2 class="accordion-header" id="headingSubjectsFilled">
+                  <button class="accordion-button collapsed p-2"
+                          type="button"
+                          data-bs-toggle="collapse"
+                          data-bs-target="#collapseSubjectsFilled"
+                          aria-expanded="false"
+                          aria-controls="collapseSubjectsFilled">
+                    Subjects Filled
+                  </button>
+                </h2>
+
+                <div id="collapseSubjectsFilled"
+                    class="accordion-collapse collapse"
+                    aria-labelledby="headingSubjectsFilled"
+                    data-bs-parent="#formsAccordion">
+
+                  <div class="accordion-body p-0">
+                    <div class="table-responsive border">
+                      <table class="table table-bordered table-hover m-0">
+                        <thead class="table-dark">
+                          <tr>
+                            <th>#</th>
+                            <th>Subject</th>
+                            <th class="text-center">Students Opted</th>
+                            <th class="text-center">Approved</th>
+                            <th>Actions</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                        <?php
+                        $i = 1;
+                        if (empty($subjectCounts)) {
+                          echo '<tr>
+                                  <td colspan="4" class="text-center">No data available</td>
+                                </tr>';
                         } else {
-                          echo '<span class="text-muted">No subjects</span>';
+                          foreach ($subjectCounts as $subject => $counts) {
+                            echo '<tr>
+                                    <td>' . $i++ . '</td>
+                                    <td>' . htmlspecialchars($subject) . '</td>
+                                    <td class="text-center fw-bold">' . $counts['total'] . '</td>
+                                    <td class="text-center text-success fw-bold">' . $counts['approved'] . '</td>
+                                    <td>
+                                      <div class="d-flex gap-1">
+                                        <a href="?action=rejectLeft&subject=' . rawurldecode($subject) . '"
+                                          class="btn btn-sm btn-danger">
+                                          Reject Left
+                                        </a>
+                                      </div>
+                                    </td>
+                                  </tr>';
+                          }
                         }
-                        echo '</div>
-                        </td>
-                        <td>';
+                        ?>
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </div>
+              </div>
 
-                      if ($row['status'] === 'Submitted') {
-                        echo '
-                          <a href="?action=approve&id=' . $row['id'] . '"
-                            class="btn btn-sm btn-success">
-                            Approve
-                          </a>
-                          <a href="?action=reject&id=' . $row['id'] . '"
-                            class="btn btn-sm btn-danger">
-                            Reject
-                          </a>
-                        ';
-                      } else {
-                        echo '<span class="text-muted">' . $row['status'] . '</span>';
-                      }
+              <!-- Accordion Item 3 : Submissions -->
+              <div class="accordion-item">
+                <h2 class="accordion-header" id="headingSubmissions">
+                  <div class="d-flex align-items-center justify-content-between pe-2">
+                    <button class="accordion-button p-2 flex-grow-1"
+                            type="button"
+                            data-bs-toggle="collapse"
+                            data-bs-target="#collapseSubmissions"
+                            aria-expanded="true"
+                            aria-controls="collapseSubmissions">
+                      Pending Submissions
+                    </button>
+                    <a href="exportApprovedSubmissions.php"
+                      class="btn btn-primary btn-sm ms-2 text-nowrap">
+                      <i class="fa fa-download"></i> Export Approved
+                    </a>
+                  </div>
+                </h2>
+                <div id="collapseSubmissions"
+                    class="accordion-collapse collapse show"
+                    aria-labelledby="headingSubmissions"
+                    data-bs-parent="#formsAccordion">
 
-                      echo '</td>
-                      </tr>';
-                    }
-                  }
-                  ?>
-                </tbody>
-              </table>
+                  <div class="accordion-body p-0">
+                    <div class="table-responsive border">
+                      <table class="table table-bordered border-dark table-hover m-0" id="submissionsTable">
+                        <thead class="table-dark">
+                          <tr>
+                            <th>#</th>
+                            <th>Name</th>
+                            <th>Roll No</th>
+                            <th>University Roll</th>
+                            <th>Semester</th>
+                            <th>Course</th>
+                            <th>Section</th>
+                            <th>Selection</th>
+                            <th>Actions</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          <?php
+                          $i = 1;
+                          if(empty($allSubmissions)) {
+                            echo '<tr>
+                              <td colspan="9" class="text-center">No submissions pending</td>
+                            </tr>';
+                          } else {
+                            foreach ($allSubmissions as $row) {
+                              $selection = json_decode($row['data'], true);
+                              echo '<tr>
+                                <td>' . $i++ . '</td>
+                                <td>' . $row['name'] . '</td>
+                                <td>' . $row['rollNo'] . '</td>
+                                <td>' . $row['universityRoll'] . '</td>
+                                <td>' . $row['semester'] . '</td>
+                                <td>' . $row['course'] . '</td>
+                                <td>' . $row['section'] . '</td>
+                                <td>
+                                  <div class="d-flex flex-column">';
+                                if (!empty($selection)) {
+                                  foreach ($selection as $type => $subjects) {
+                                    if (empty($subjects)) continue;
+                                    echo '<div>
+                                            <strong>' . htmlspecialchars($type) . ':</strong>
+                                            <span class="text-muted">' . htmlspecialchars($subjects) . '</span>
+                                          </div>';
+                                  }
+                                } else {
+                                  echo '<span class="text-muted">No subjects</span>';
+                                }
+                                echo '</div>
+                                </td>
+                                <td><div class="d-flex flex-column gap-1">';
+
+                              if ($row['status'] === 'Submitted') {
+                                echo '
+                                  <a href="?action=approve&id=' . $row['id'] . '"
+                                    class="btn btn-sm btn-success">
+                                    Approve
+                                  </a>
+                                  <a href="?action=partialApprove&id=' . $row['id'] . '"
+                                    class="btn btn-sm btn-warning">
+                                    Approve Partial
+                                  </a>
+                                  <div class="d-flex gap-1">
+                                    <a href="?action=reject&id=' . $row['id'] . '"
+                                      class="btn btn-sm btn-danger">
+                                      Reject
+                                    </a>
+                                    <a href="?action=delete&id=' . $row['id'] . '"
+                                      class="btn btn-sm btn-danger">
+                                      Delete
+                                    </a>
+                                  </div>
+                                ';
+                              } else if ($row['status'] === 'Partial Submitted'){
+                                echo '
+                                  <a href="?action=approve&id=' . $row['id'] . '"
+                                    class="btn btn-sm btn-success">
+                                    Approve
+                                  </a>
+                                  <a href="?action=partialApprove&id=' . $row['id'] . '"
+                                    class="btn btn-sm btn-warning">
+                                    Approve Partial
+                                  </a>';
+                              } else {
+                                echo '<span class="text-muted">' . $row['status'] . '</span>';
+                              }
+
+                              echo '</div></td>
+                              </tr>';
+                            }
+                          }
+                          ?>
+                        </tbody>
+                      </table>
+                    </div>
+                    <nav class="mt-1">
+                      <ul class="pagination pagination-sm justify-content-center">
+                        <?php if ($page > 1): ?>
+                          <li class="page-item">
+                            <a class="page-link" href="?page=<?= $page - 1 ?>">Previous</a>
+                          </li>
+                        <?php endif; ?>
+                        <?php
+                        $start = max(1, $page - 2);
+                        $end   = min($totalPages, $page + 2);
+                        for ($i = $start; $i <= $end; $i++):
+                        ?>
+                          <li class="page-item <?= $i == $page ? 'active' : '' ?>">
+                            <a class="page-link" href="?page=<?= $i ?>"><?= $i ?></a>
+                          </li>
+                        <?php endfor; ?>
+                        <?php if ($page < $totalPages): ?>
+                          <li class="page-item">
+                            <a class="page-link" href="?page=<?= $page + 1 ?>">Next</a>
+                          </li>
+                        <?php endif; ?>
+                      </ul>
+                    </nav>
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -412,7 +726,6 @@ if ($result->num_rows > 0) {
       <div class="modal-content">
         <div class="modal-header">
           <h5 class="modal-title">GENERATE FORM</h5>
-          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
         </div>
         <div class="modal-body">
           <form id="jsonForm" method="post" class="d-flex flex-column">
@@ -428,7 +741,8 @@ if ($result->num_rows > 0) {
             <button type="button" class="btn btn-secondary btn-sm align-self-start" onclick="addGroup()">+ Add Subject Type</button>
             <input type="hidden" name="data" id="data">
             <label for="remark" class="form-label m-0">Remark</label>
-            <input type="text" name="remark" id="remark" class="form-control py-0 mb-2">
+            <!-- <input type="text" name="remark" id="remark" class="form-control py-0 mb-2"> -->
+            <textarea name="remark" id="remark" class="form-control py-0 mb-2" rows="8"></textarea>
           </form>
         </div>
         <div class="modal-footer">
@@ -438,6 +752,52 @@ if ($result->num_rows > 0) {
       </div>
     </div>
   </div>
+
+  <?php if ($partialSubmission): ?>
+    <div class="modal fade" id="partialModal" tabindex="-1">
+      <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content">
+          <div class="modal-header">
+            <h5 class="modal-title">Partial Approval</h5>
+          </div>
+
+          <form method="post">
+            <div class="modal-body">
+              <input type="hidden" name="partial_id" value="<?= $partialSubmission['id'] ?>">
+
+              <?php
+              $data = json_decode($partialSubmission['data'], true);
+              foreach ($data as $type => $subject):
+                if(empty($subject)) continue;
+              ?>
+                <div class="mb-2">
+                  <strong><?= htmlspecialchars($type) ?></strong>
+                  <div class="form-check">
+                    <input class="form-check-input"
+                          type="checkbox"
+                          name="subjects[]"
+                          value="<?= htmlspecialchars($subject) ?>"
+                          checked>
+                    <label class="form-check-label">
+                      <?= htmlspecialchars($subject) ?>
+                    </label>
+                  </div>
+                </div>
+              <?php endforeach; ?>
+            </div>
+
+            <div class="modal-footer">
+              <a href="formsSubmissions.php" class="btn btn-secondary">Cancel</a>
+              <button type="submit" name="partialSubmit" class="btn btn-success">
+                Approve Selected
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+  <?php endif; ?>
+
 
 
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.7/dist/js/bootstrap.bundle.min.js"></script>
@@ -471,7 +831,7 @@ if ($result->num_rows > 0) {
           });
         }
         // Set remark
-        document.querySelector('[name="remark"]').value = "<?= $formToEdit['remark'] ?>";
+        document.querySelector('[name="remark"]').value = <?= json_encode($formToEdit['remark']) ?>;
       });
     </script>
   <?php endif; ?>
@@ -533,5 +893,13 @@ if ($result->num_rows > 0) {
       this.submit();
     });
   </script>
+  <?php if ($partialSubmission): ?>
+    <script>
+      document.addEventListener('DOMContentLoaded', () => {
+        new bootstrap.Modal(document.getElementById('partialModal')).show();
+      });
+    </script>
+  <?php endif; ?>
+
 </body>
 </html>

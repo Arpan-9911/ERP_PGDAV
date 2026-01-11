@@ -23,6 +23,7 @@ $headers = ['S.No.', 'Name', 'Roll No.', 'University Roll No.', 'Semester', 'Cou
 for ($i = 1; $i <= 10; $i++) {
   $headers[] = "Subject$i";
 }
+$headers[] = 'Mobile';
 
 $sheet->fromArray($headers, null, 'A1');
 $style = [

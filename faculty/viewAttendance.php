@@ -48,7 +48,7 @@ for ($i = 1; $i <= 10; $i++) {
     $types .= "s"; 
     if ($i < 10) $subjectCondition .= " OR ";
 }
-$sql = "SELECT * FROM enrollment WHERE ($subjectCondition)";
+$sql = "SELECT * FROM enrollment WHERE status = 'Current' AND ($subjectCondition)";
 if(!empty($semester)){
   $sql .= " AND semester = ?";
   $params[] = $semester;

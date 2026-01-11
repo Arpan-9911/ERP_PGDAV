@@ -29,7 +29,7 @@ for ($i = 1; $i <= 10; $i++) {
   $types .= "s"; 
   if ($i < 10) $subjectCondition .= " OR ";
 }
-$sql = "SELECT * FROM enrollment WHERE ($subjectCondition)";
+$sql = "SELECT * FROM enrollment WHERE status = 'Current' AND ($subjectCondition)";
 if(!empty($semester)){
   $sql .= " AND semester = ?";
   $params[] = $semester;
@@ -120,6 +120,26 @@ if(isset($_POST['submitAttendance']) && $_SERVER['REQUEST_METHOD'] == 'POST'){
   header("Location: dashboard.php");
   exit();
 }
+
+$lastAttendance = [];
+if (!empty($_GET['copyLast'])) {
+  $sql = "
+    SELECT rollNo, semester, present
+    FROM attendance
+    WHERE teacherId = ?
+      AND subject = ?
+    ORDER BY createdAt DESC
+  ";
+  $stmt = $conn->prepare($sql);
+  $stmt->bind_param("is", $teacherId, $subject);
+  $stmt->execute();
+  $res = $stmt->get_result();
+  while ($row = $res->fetch_assoc()) {
+    $lastAttendance[$row['rollNo']][$row['semester']] = $row['present'];
+  }
+  $stmt->close();
+}
+
 ?>
 
 <!DOCTYPE html>
@@ -178,6 +198,12 @@ if(isset($_POST['submitAttendance']) && $_SERVER['REQUEST_METHOD'] == 'POST'){
                     <option value="Prac/Tut">Practical/Tutorial</option>
                   </select>
                 </div>
+                <div class="form-check mt-2 d-flex align-items-center gap-2">
+                  <input class="form-check-input" type="checkbox" id="copyLast" name="copyLast" value="1" <?= !empty($lastAttendance) ? 'checked' : '' ?>>
+                  <label class="form-check-label" for="copyLast">
+                    Copy attendance from last class (today)
+                  </label>
+                </div>
               </div>
               <div class="table-responsive mb-2">
                 <table class="table table-bordered table-striped m-0">
@@ -201,7 +227,12 @@ if(isset($_POST['submitAttendance']) && $_SERVER['REQUEST_METHOD'] == 'POST'){
                         <td><?= strtoupper($student['rollNo']); ?></td>
                         <td class="text-center">
                           <input type="hidden" name="studentIds[]" value="<?= $student['id']; ?>">
-                          <input type="checkbox" name="attendance[<?= $student['id']; ?>]" class="form-check-input">
+                          <input 
+                            type="checkbox" 
+                            name="attendance[<?= $student['id']; ?>]" 
+                            class="form-check-input"
+                            <?= isset($lastAttendance[$student['rollNo']][$student['semester']]) && $lastAttendance[$student['rollNo']][$student['semester']] == 'P' ? 'checked' : '' ?>
+                          >
                         </td>
                         <td><?= $student['semester']; ?></td>
                         <td><?= strtoupper($student['course']); ?></td>
@@ -221,5 +252,16 @@ if(isset($_POST['submitAttendance']) && $_SERVER['REQUEST_METHOD'] == 'POST'){
   </section>
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.7/dist/js/bootstrap.bundle.min.js"></script>
   <script src="../js/sidebar.js"></script>
+  <script>
+  document.getElementById('copyLast').addEventListener('change', function(){
+    const url = new URL(window.location.href);
+    if(this.checked){
+      url.searchParams.set('copyLast', 1);
+    } else {
+      url.searchParams.delete('copyLast');
+    }
+    window.location.href = url.toString();
+  });
+  </script>
 </body>
 </html>

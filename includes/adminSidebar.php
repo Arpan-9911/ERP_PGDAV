@@ -17,6 +17,7 @@
             <a href="faculty.php" class="py-2 px-4 hover-bg d-block text-black text-decoration-none">Faculty</a>
             <a href="students.php" class="py-2 px-4 hover-bg d-block text-black text-decoration-none">Students</a>
             <a href="enrollment.php" class="py-2 px-4 hover-bg d-block text-black text-decoration-none">Enrollment</a>
+            <a href="submissionsReport.php" class="py-2 px-4 hover-bg d-block text-black text-decoration-none">Submissions Report</a>
             <a href="departments_subjects.php" class="py-2 px-4 hover-bg d-block text-black text-decoration-none">Departments & Subjects</a>
             <a href="reportsFaculty.php" class="py-2 px-4 hover-bg d-block text-black text-decoration-none">Faculty Reports</a>
             <a href="reportsCourse.php" class="py-2 px-4 hover-bg d-block text-black text-decoration-none">Course Reports</a>

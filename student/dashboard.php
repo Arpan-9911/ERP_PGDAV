@@ -82,7 +82,11 @@ include_once 'allRecords.php';
 
           <?php
             foreach($subjects as $subject){ 
-              $percent = (isset($attendance[$subject]) && $attendance[$subject]['totalClasses'] > 0) ? (number_format($attendance[$subject]['present'] / $attendance[$subject]['totalClasses'] * 100, 2).'%') : 'N/A';
+              $totalClasses = isset($attendance[$subject]) ? $attendance[$subject]['totalClasses'] : 0;
+              $present = isset($attendance[$subject]) ? $attendance[$subject]['present'] : 0;
+              $showClasses = $totalClasses > 0 
+                ? "$present/$totalClasses (" . number_format(($present / $totalClasses) * 100, 2) . "%)" 
+                : 'N/A';
               $ben = isset($benefit[$subject]) ? ($benefit[$subject].'%') : 'N/A';
               $test = isset($ia[$subject]) ? ($ia[$subject]['test'].'/'.$ia[$subject]['test_max']) : 'N/A';
               $assignment = isset($ia[$subject]) ? ($ia[$subject]['assignment'].'/'.$ia[$subject]['assignment_max']) : 'N/A';
@@ -96,7 +100,7 @@ include_once 'allRecords.php';
                 <div class="d-flex flex-wrap">
                   <div class="d-flex gap-1">
                     <p class="m-0 text-muted">Attendance(%):</p>
-                    <p class="m-0 text-muted"><?= $percent; ?></p>
+                    <p class="m-0 text-muted"><?= $showClasses; ?></p>
                   </div>
                   <div class="border border-dark mx-1"></div>
                   <div class="d-flex gap-1">

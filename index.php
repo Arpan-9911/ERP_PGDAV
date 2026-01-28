@@ -1,6 +1,20 @@
 <?php
 include "includes/db.php";
+
+ini_set('session.cookie_httponly', 1);
+ini_set('session.cookie_secure', isset($_SERVER['HTTPS']));
+ini_set('session.use_only_cookies', 1);
+ini_set('session.cookie_samesite', 'Strict');
+
 session_start();
+
+header("X-Frame-Options: SAMEORIGIN");
+header("X-Content-Type-Options: nosniff");
+header("X-XSS-Protection: 1; mode=block");
+
+if (empty($_SESSION['csrf_token'])) {
+  $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+}
 
 ini_set('display_errors', 1);
 ini_set('display_startup_errors', 1);
@@ -9,81 +23,72 @@ error_reporting(E_ALL);
 if(isset($_SESSION['admin'])){
   header("Location: admin/dashboard.php");
   exit();
-} else if(isset($_SESSION['staff'])){
+} 
+if(isset($_SESSION['nodal'])){
+  header("Location: nodal/dashboard.php");
+  exit();
+}
+if(isset($_SESSION['staff'])){
   header("Location: faculty/dashboard.php");
   exit();
-} else if(isset($_SESSION['student'])){
+} 
+if(isset($_SESSION['student'])){
   header("Location: student/dashboard.php");
   exit();
 }
 
-if(isset($_POST['login']) && $_SERVER['REQUEST_METHOD'] == 'POST'){
-  $email = $_POST['email'];
-  $password = $_POST['password'];
-  $role = $_POST['role'];
-  if($role == 'admin'){
-    $sql = "SELECT * FROM admin WHERE email = '$email'";
-    $result = $conn->query($sql);
-    if ($result->num_rows > 0) {
-      $row = $result->fetch_assoc();
-      if (password_verify($password, $row['password'])) {
-        $_SESSION['admin'] = $row['id'];
-        header("Location: admin/dashboard.php");
-        exit();
-      } else {
-        $error = 'Invalid Cerentials';
-      }
-    } else {
-      $error = 'Email Not Found';
-    }
-  } else if($role == 'nodal'){
-    $sql = "SELECT * FROM nodals WHERE email = '$email'";
-    $result = $conn->query($sql);
-    if ($result->num_rows > 0) {
-      $row = $result->fetch_assoc();
-      if (password_verify($password, $row['password'])) {
-        $_SESSION['nodal'] = $row['year'];
-        $_SESSION['nodalId'] = $row['id'];
-        header("Location: nodal/dashboard.php");
-        exit();
-      } else {
-        $error = 'Invalid Cerentials';
-      }
-    } else {
-      $error = 'Email Not Found';
-    }
-  } else if($role == 'staff'){
-    $sql = "SELECT * FROM faculty WHERE email = '$email'";
-    $result = $conn->query($sql);
-    if ($result->num_rows > 0) {
-      $row = $result->fetch_assoc();
-      if (password_verify($password, $row['password'])) {
-        $_SESSION['staff'] = $row['id'];
-        header("Location: faculty/dashboard.php");
-        exit();
-      } else {
-        $error = 'Invalid Cerentials';
-      }
-    } else {
-      $error = 'Email Not Found';
-    }
-  } else if($role == 'student'){
-    $sql = "SELECT * FROM students WHERE email = '$email'";
-    $result = $conn->query($sql);
-    if ($result->num_rows > 0) {
-      $row = $result->fetch_assoc();
-      if (password_verify($password, $row['password'])) {
-        $_SESSION['student'] = $row['id'];
-        header("Location: student/dashboard.php");
-        exit();
-      } else {
-        $error = 'Invalid Cerentials';
-      }
-    } else {
-      $error = 'Email Not Found';
-    }
+if($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['login'])){
+  if (!hash_equals($_SESSION['csrf_token'], $_POST['csrf_token'] ?? '')) {
+    die("Invalid request");
+  }
+  if (!isset($_SESSION['login_attempts'])) {
+    $_SESSION['login_attempts'] = 0;
+    $_SESSION['last_attempt_time'] = time();
+  }
+  if ($_SESSION['login_attempts'] >= 5 && (time() - $_SESSION['last_attempt_time']) < 300) {
+    $error = "Too many login attempts. Try again after 5 minutes.";
   } else {
-    $error = 'Please Select Role';
+    $email = trim($_POST['email']);
+    $password = $_POST['password'];
+    $role = $_POST['role'];
+    if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+      $error = "Invalid email or password";
+    } else {
+      $roles = [
+        'admin'  => ['table' => 'admin',   'redirect' => 'admin/dashboard.php',   'session' => 'admin'],
+        'nodal'  => ['table' => 'nodals',  'redirect' => 'nodal/dashboard.php',   'session' => 'nodal'],
+        'staff'  => ['table' => 'faculty', 'redirect' => 'faculty/dashboard.php', 'session' => 'staff'],
+        'student'=> ['table' => 'students','redirect' => 'student/dashboard.php', 'session' => 'student'],
+      ];
+      if(!isset($roles[$role])){
+        $error = "Invalid role selected";
+      } else {
+        $table = $roles[$role]['table'];
+        $stmt = $conn->prepare("SELECT * FROM $table WHERE email = ?");
+        $stmt->bind_param("s", $email);
+        $stmt->execute();
+        $result = $stmt->get_result();
+        $row = $result->fetch_assoc();
+        $hash = $row['password'] ?? password_hash("dummy", PASSWORD_DEFAULT);
+        if($row && password_verify($password, $hash)){
+          session_regenerate_id(true);
+          $_SESSION['login_attempts'] = 0;
+          if($role === 'nodal'){
+            $_SESSION['nodal'] = $row['year'];
+            $_SESSION['nodalId'] = $row['id'];
+          } else {
+            $_SESSION[$roles[$role]['session']] = $row['id'];
+          }
+          header("Location: " . $roles[$role]['redirect']);
+          exit();
+        } else {
+          $_SESSION['login_attempts']++;
+          $_SESSION['last_attempt_time'] = time();
+          $error = "Invalid email or password";
+        }
+        $stmt->close();
+      }
+    }
   }
 }
 ?>
@@ -111,11 +116,12 @@ if(isset($_POST['login']) && $_SERVER['REQUEST_METHOD'] == 'POST'){
       </div>
       <?php if(isset($error)){ ?>
         <div class="alert alert-danger alert-dismissible fade show col-xl-6 col-md-8 col-12 mb-2" role="alert">
-          <strong>Error!</strong> <?= $error; ?>
+          <strong>Error!</strong> <?= htmlspecialchars($error); ?>
           <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
         </div>
       <?php } ?>
       <form class="col-xl-6 col-md-8 col-12" method="post">
+        <input type="hidden" name="csrf_token" value="<?= $_SESSION['csrf_token']; ?>">
         <div class="form-group mb-3">
           <label for="email" class="form-label">Email</label>
           <div class="input-group d-flex">
@@ -140,7 +146,7 @@ if(isset($_POST['login']) && $_SERVER['REQUEST_METHOD'] == 'POST'){
           <label for="password" class="form-label">Password</label>
           <div class="input-group d-flex">
             <span class="input-group-text"><i class="fa fa-lock"></i></span>
-            <input type="password" name="password" id="password" class="form-control" placeholder="Password" required autofocus autocomplete="off">
+            <input type="password" name="password" id="password" class="form-control" placeholder="Password" required autocomplete="off">
             <span class="input-group-text bg-white">
               <i class="fa fa-eye" id="togglePassword" role="button"></i>
             </span>

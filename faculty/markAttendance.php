@@ -124,14 +124,23 @@ if(isset($_POST['submitAttendance']) && $_SERVER['REQUEST_METHOD'] == 'POST'){
 $lastAttendance = [];
 if (!empty($_GET['copyLast'])) {
   $sql = "
-    SELECT rollNo, semester, present
-    FROM attendance
-    WHERE teacherId = ?
-      AND subject = ?
-    ORDER BY createdAt DESC
+    SELECT a.rollNo, a.semester, a.present
+    FROM attendance a
+    JOIN (
+      SELECT rollNo, semester, MAX(createdAt) AS maxCreated
+      FROM attendance
+      WHERE teacherId = ?
+        AND subject = ?
+      GROUP BY rollNo, semester
+    ) last
+      ON a.rollNo = last.rollNo
+    AND a.semester = last.semester
+    AND a.createdAt = last.maxCreated
+    WHERE a.teacherId = ?
+      AND a.subject = ?
   ";
   $stmt = $conn->prepare($sql);
-  $stmt->bind_param("is", $teacherId, $subject);
+  $stmt->bind_param("isis", $teacherId, $subject, $teacherId, $subject);
   $stmt->execute();
   $res = $stmt->get_result();
   while ($row = $res->fetch_assoc()) {

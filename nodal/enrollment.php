@@ -49,7 +49,7 @@ if(isset($_POST['upload']) && $_SERVER['REQUEST_METHOD'] === 'POST') {
     if (
       empty($line[0]) || empty($line[1]) ||
       empty($line[3]) || !is_numeric($line[3]) ||
-      empty($line[4]) || empty($line[16])
+      empty($line[4])
     ) {
       $errors[] = "Row $lineNumber: Missing required fields.";
       continue;
@@ -436,12 +436,15 @@ while ($row = $result->fetch_assoc()) {
               <h5>Upload Students Subjects List</h5>
               <form method="post" enctype="multipart/form-data">
                 <input type="file" name="file" class="form-control mb-2" accept=".xlsx, .xls" required>
-                <div class="d-flex justify-content-between gap-1">
+                <div class="d-flex flex-md-row flex-column justify-content-between gap-1">
                   <div>
                     <button type="submit" name="upload" class="btn btn-primary">Upload</button>
                     <a href="studentsSubjectsFormat.php" class="btn btn-dark">Download Format</a>
                   </div>
-                  <a href="?action=deleteEnrollment" onclick="return confirm('Are you sure to delete the enrollment?')" class="btn btn-danger">DELETE</a>
+                  <div>
+                    <a href="exportEnrollment.php" class="btn btn-success"><i class="fa fa-file-excel"></i> Export Enrollment</a>
+                    <a href="?action=deleteEnrollment" onclick="return confirm('Are you sure to delete the enrollment?')" class="btn btn-danger">DELETE</a>
+                  </div>
                 </div>
               </form>
             <?php } ?>
@@ -579,6 +582,7 @@ while ($row = $result->fetch_assoc()) {
       $("#subjectFilter").select2({
         placeholder: "-- Select a Subject --",
         allowClear: true,
+        width: "100%",
         theme: 'bootstrap-5'
       });
       $("#courseFilter").select2({

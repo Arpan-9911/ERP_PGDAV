@@ -27,7 +27,7 @@ if(isset($_POST['addSubject']) && $_SERVER['REQUEST_METHOD'] == 'POST'){
   $attendaceType = $_POST['attendanceType'];
   $semester = $_POST['semester'] ?? '';
   $sections = isset($_POST['section']) ? json_decode($_POST['section'], true) : [];
-  $sectionsJSON = json_encode($sections);
+  $sectionsJSON = json_encode($sections) ?? [];
   
   $sql = "INSERT INTO teacher_subjects (teacherId, department, type, subject, attendanceType, course, sections, semester, academicYear) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
   $stmt = $conn->prepare($sql);
@@ -83,7 +83,7 @@ if(isset($_POST['updateSubject']) && $_SERVER['REQUEST_METHOD'] == 'POST'){
   $course = $_POST['course'] ?? '';
   $semester = $_POST['semester'] ?? '';
   $sections = isset($_POST['section']) ? json_decode($_POST['section'], true) : [];
-  $sectionsJSON = json_encode($sections);
+  $sectionsJSON = json_encode($sections) ?? [];
 
   $sql = "UPDATE teacher_subjects SET attendanceType = ?, course = ?, sections = ?, semester = ? WHERE id = ? AND teacherId = ?";
   $stmt = $conn->prepare($sql);
@@ -218,7 +218,7 @@ $stmt->close();
                     <?php } ?>
                   </select>
                   <?php } else { ?>
-                    <input type="text" class="form-control" value="<?= $editSubject['department']; ?>" readonly>
+                    <input type="text" name='department' class="form-control" value="<?= $editSubject['department']; ?>" readonly>
                   <?php } ?>
                 </div>
               </div>
@@ -238,7 +238,7 @@ $stmt->close();
                     <option value="SBC">SBC</option>
                   </select>
                   <?php } else { ?>
-                    <input type="text" class="form-control" value="<?= $editSubject['type']; ?>" readonly>
+                    <input type="text" name='type' class="form-control" value="<?= $editSubject['type']; ?>" readonly>
                   <?php } ?>
                 </div>
               </div>
@@ -251,7 +251,7 @@ $stmt->close();
                     <option value="" selected disabled>Select Subject Name</option>
                   </select>
                   <?php } else { ?>
-                    <input type="text" class="form-control" value="<?= $editSubject['subject']; ?>" readonly>
+                    <input type="text" name='subject' class="form-control" value="<?= $editSubject['subject']; ?>" readonly>
                   <?php } ?>
                 </div>
               </div>

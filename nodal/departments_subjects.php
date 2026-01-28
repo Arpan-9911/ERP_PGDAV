@@ -85,11 +85,74 @@ if (isset($_POST['updateSubject']) && $_SERVER['REQUEST_METHOD'] == 'POST') {
   $name = strtoupper($_POST['name']);
   $subjectCode = $_POST['subjectCode'];
   $type = $_POST['type'];
+
+  $oldSql = "SELECT subjectCode, name FROM subjects WHERE id = ?";
+  $oldStmt = $conn->prepare($oldSql);
+  $oldStmt->bind_param('i', $id);
+  $oldStmt->execute();
+  $oldResult = $oldStmt->get_result();
+  $oldData = $oldResult->fetch_assoc();
+  $oldStmt->close();
+
+  $oldSubject = '(' . $oldData['subjectCode'] . ') ' . $oldData['name'];
+  $newSubject = '(' . $subjectCode . ') ' . $name;
+
   $sql = "UPDATE subjects SET department = ?, name = ?, subjectCode = ?, type = ?, updatedAt = CURRENT_TIMESTAMP WHERE id = ?";
   $stmt = $conn->prepare($sql);
   $stmt->bind_param('ssssi', $department, $name, $subjectCode, $type, $id);
   $stmt->execute();
   $stmt->close();
+
+  $updateEnrollSql = "
+    UPDATE enrollment SET
+    subject1 = IF(subject1 = ?, ?, subject1),
+    subject2 = IF(subject2 = ?, ?, subject2),
+    subject3 = IF(subject3 = ?, ?, subject3),
+    subject4 = IF(subject4 = ?, ?, subject4),
+    subject5 = IF(subject5 = ?, ?, subject5),
+    subject6 = IF(subject6 = ?, ?, subject6),
+    subject7 = IF(subject7 = ?, ?, subject7),
+    subject8 = IF(subject8 = ?, ?, subject8),
+    subject9 = IF(subject9 = ?, ?, subject9),
+    subject10 = IF(subject10 = ?, ?, subject10)
+    WHERE status = 'Current'
+  ";
+
+  $updateStmt = $conn->prepare($updateEnrollSql);
+  $updateStmt->bind_param(
+    str_repeat('ss', 10),
+    $oldSubject, $newSubject,
+    $oldSubject, $newSubject,
+    $oldSubject, $newSubject,
+    $oldSubject, $newSubject,
+    $oldSubject, $newSubject,
+    $oldSubject, $newSubject,
+    $oldSubject, $newSubject,
+    $oldSubject, $newSubject,
+    $oldSubject, $newSubject,
+    $oldSubject, $newSubject
+  );
+  $updateStmt->execute();
+  $updateStmt->close();
+
+  $tables = [
+    'teacher_subjects',
+    'attendance',
+    'ca',
+    'ia',
+    'monthly_attendance',
+    'practical',
+    'society_benefit'
+  ];
+
+  foreach ($tables as $table) {
+    $sql = "UPDATE $table SET subject = ? WHERE subject = ?";
+    $stmt = $conn->prepare($sql);
+    $stmt->bind_param('ss', $newSubject, $oldSubject);
+    $stmt->execute();
+    $stmt->close();
+  }
+
   $_SESSION['success'] = 'Subject Updated Successfully';
   header("Location: departments_subjects.php");
   exit();
